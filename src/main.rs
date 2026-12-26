@@ -4,6 +4,7 @@
 //!   peerdesk                    the main window
 //!   peerdesk --hidden           start in the background, next to the clock
 //!   peerdesk connect <address>  control another computer
+mod admin;
 mod app;
 mod audio;
 mod capture;
@@ -77,9 +78,17 @@ fn main_window(args: &[String]) -> anyhow::Result<()> {
     // One copy per user. A second one only brings the first to the front.
     let started = Instant::now();
     unsafe {
-        let show = CreateEventW(None, false, false, &HSTRING::from(format!("PeerDeskShow-{id:x}")))?;
+        let show = admin::shared(|sa| CreateEventW(sa, false, false, &HSTRING::from(format!("PeerDeskShow-{id:x}"))))?;
+        // Runs as administrator if the person here agrees, or Task Manager and similar
+        // windows would ignore a remote mouse. Not when started with Windows: no questions then.
+        if args.is_empty() && !cfg!(feature = "testing") && GetLastError() != ERROR_ALREADY_EXISTS && !admin::is_admin() && admin::available() {
+            match admin::restart() {
+                Ok(()) => return Ok(()),
+                Err(_) => log("running without administrator rights"),
+            }
+        }
         loop {
-            let m = CreateMutexW(None, false, &HSTRING::from(format!("PeerDeskRunning-{id:x}")))?;
+            let m = admin::shared(|sa| CreateMutexW(sa, false, &HSTRING::from(format!("PeerDeskRunning-{id:x}"))))?;
             if GetLastError() != ERROR_ALREADY_EXISTS { break } // held until the process ends
             let _ = CloseHandle(m);
             if !updated || started.elapsed() > Duration::from_secs(20) {

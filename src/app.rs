@@ -15,6 +15,8 @@ use tray_icon::{MouseButton, TrayIconBuilder, TrayIconEvent};
 
 static SHOW: AtomicBool = AtomicBool::new(false);
 static QUIT: AtomicBool = AtomicBool::new(false);
+/// Like QUIT, but a copy running as administrator is about to take over.
+static RESTART: AtomicBool = AtomicBool::new(false);
 
 pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
@@ -136,6 +138,11 @@ impl eframe::App for Home {
                 Err(e) => { crate::log(&format!("installing the update: {e:#}")); *self.updates.status.lock().unwrap() = update::Status::Failed; }
             }
         }
+        if RESTART.load(SeqCst) {
+            let ids: Vec<u64> = self.host.sessions.lock().unwrap().iter().map(|s| s.id).collect();
+            for id in ids { self.host.end(id, "PeerDesk is restarting there as administrator. Connect again in a few seconds."); }
+            QUIT.store(true, SeqCst);
+        }
         if QUIT.load(SeqCst) {
             crate::log("quitting");
             // Leave at once: closing a hidden window politely can wait for ever.
@@ -241,6 +248,17 @@ impl Home {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if ui::danger_button(ui, "Disconnect").clicked() { end("The other side ended the session."); });
             });
             if perm_boxes(ui, &mut perms) { s.set_perms(perms); }
+            if perms.control && !crate::admin::is_admin() && crate::admin::available() {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Allow administrator windows").clicked() {
+                        match crate::admin::restart() {
+                            Ok(()) => RESTART.store(true, SeqCst),
+                            Err(e) => self.error = format!("{e:#}"),
+                        }
+                    }
+                    ui.label(muted("Task Manager and similar windows ignore them otherwise. PeerDesk restarts, and they have to connect again."));
+                });
+            }
             let draft = self.drafts.entry(s.id).or_default();
             if let Some(t) = ui::chat(ui, &chat, draft, &s.name, 140.0) { s.chat(t); }
             ui.horizontal(|ui| {

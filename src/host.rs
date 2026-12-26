@@ -227,7 +227,7 @@ impl Host {
         let (mut tx, mut rx) = tokio::time::timeout(Duration::from_secs(10), conn.accept_bi()).await??;
         let _ = tx.set_priority(10);
         let hello = tokio::time::timeout(Duration::from_secs(10), recv_msg::<ToHost>(&mut rx)).await??;
-        let ToHost::Hello { name, identity, signature, resume } = hello else { bail!("no greeting") };
+        let ToHost::Hello { name, identity, signature, resume, level } = hello else { bail!("no greeting") };
 
         let id_bytes: [u8; 32] = unhex(&identity).and_then(|b| b.try_into().ok()).ok_or_else(|| anyhow!("bad identity"))?;
         let identity = EndpointId::from_bytes(&id_bytes).map_err(|e| anyhow!("{e:#}"))?;
@@ -240,7 +240,7 @@ impl Host {
                 .find(|s| s.identity == identity && s.resume == token && s.inner.lock().unwrap().phase != Phase::Asking).cloned();
             let inbox = reader(rx);
             return match known {
-                Some(s) => self.session(s, conn, tx, inbox).await,
+                Some(s) => self.session(s, conn, tx, inbox, level).await,
                 None => refuse(conn, tx, "The session has ended.").await,
             };
         }
@@ -322,7 +322,7 @@ impl Host {
                 if self.sessions.lock().unwrap().iter().filter(|s| s.inner.lock().unwrap().phase == Phase::Active).count() == 1 {
                     clip::mark_synced(); // what was copied here before they came stays here
                 }
-                self.session(session, conn, tx, rx).await
+                self.session(session, conn, tx, rx, level).await
             }
             other => {
                 self.sessions.lock().unwrap().retain(|s| s.id != session.id);
@@ -335,7 +335,7 @@ impl Host {
         }
     }
 
-    async fn session(self: Arc<Self>, s: Arc<Session>, conn: Connection, mut tx: SendStream, mut rx: mpsc::Receiver<ToHost>) -> Result<()> {
+    async fn session(self: Arc<Self>, s: Arc<Session>, conn: Connection, mut tx: SendStream, mut rx: mpsc::Receiver<ToHost>, level: u32) -> Result<()> {
         let generation = s.generation.fetch_add(1, Relaxed) + 1;
         let (out, mut outbox) = mpsc::unbounded_channel::<ToViewer>();
         let list = tokio::task::spawn_blocking(displays).await?;
@@ -423,12 +423,19 @@ impl Host {
 
         let mut injector = Injector::default();
         let mut tick = tokio::time::interval(Duration::from_millis(200));
+        let mut admin_window = false;
         let result: Result<()> = async {
             loop {
                 let m = tokio::select! {
                     m = rx.recv() => m.ok_or_else(|| anyhow!("connection closed"))?,
                     _ = tick.tick() => {
                         if !s.perms().control { injector.release_all(); }
+                        let now = s.perms().control && crate::admin::blocks_input();
+                        if now != admin_window {
+                            admin_window = now;
+                            if !now { injector.unstick(); }
+                            if level >= 1 { s.send(ToViewer::AdminWindow(now)); }
+                        }
                         continue;
                     }
                 };

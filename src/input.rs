@@ -66,6 +66,20 @@ impl Injector {
             }
         }
     }
+    /// While an administrator window was in front, Windows also threw away the releases.
+    /// Without this, Ctrl or Shift would stay down and spoil every later click.
+    pub fn unstick(&mut self) {
+        for (vk, scan) in [(VK_LSHIFT, 0x2a), (VK_RSHIFT, 0x36), (VK_LCONTROL, 0x1d), (VK_RCONTROL, 0xe01d), (VK_LMENU, 0x38), (VK_RMENU, 0xe038), (VK_LWIN, 0xe05b), (VK_RWIN, 0xe05c)] {
+            if !self.keys.contains(&scan) && unsafe { GetAsyncKeyState(vk.0 as i32) } < 0 {
+                key(scan, false);
+            }
+        }
+        for (vk, b) in [(VK_LBUTTON, 0), (VK_RBUTTON, 1), (VK_MBUTTON, 2)] {
+            if !self.buttons.contains(&b) && unsafe { GetAsyncKeyState(vk.0 as i32) } < 0 {
+                button(b, false);
+            }
+        }
+    }
     /// So no key or button stays stuck when control ends for any reason.
     pub fn release_all(&mut self) {
         for k in self.keys.drain() {

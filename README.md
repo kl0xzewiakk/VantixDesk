@@ -10,7 +10,7 @@ Open PowerShell, paste this and press Enter:
 irm https://github.com/kl0xzewiakk/peerdesk/releases/latest/download/install.ps1 | iex
 ```
 
-It installs for the current user, needs no administrator rights, and opens PeerDesk. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
+It installs for the current user and opens PeerDesk. PeerDesk asks to run as administrator, so that a remote mouse also works in Task Manager and similar windows. If you say no, everything else still works. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
 
 ## Use
 
@@ -37,7 +37,7 @@ The access password also only allows watching. For your own PCs, turn on mouse a
 ## Limits
 
 - Windows 10 and 11, 64-bit.
-- During an administrator (UAC) prompt or on the lock screen the picture pauses and can't be controlled. Programs running as administrator ignore remote input, unless PeerDesk runs as administrator too. Ctrl+Alt+Del can't be sent.
+- During an administrator (UAC) prompt or on the lock screen the picture pauses and can't be controlled. Programs running as administrator, Task Manager for example, ignore remote input unless PeerDesk runs as administrator there. Files can't be dropped on a session window that runs as administrator; use **Send file**. Ctrl+Alt+Del can't be sent.
 - PeerDesk runs after someone signs in to Windows. It is not a system service.
 - Both computers need internet access to find each other, even in the same network.
 - Version 0.3 can't connect to the older Electron versions 0.1 and 0.2.

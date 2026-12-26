@@ -31,6 +31,7 @@ pub struct State {
     pub display: String,
     pub password_error: Option<bool>, // Some(locked)
     pub blocked: bool,
+    pub admin_window: bool,
     pub cursor: Option<CursorShape>,
     pub cursor_visible: bool,
     pub cursor_changed: bool,
@@ -91,7 +92,7 @@ impl Client {
             address,
             state: Mutex::new(State {
                 phase: Phase::Connecting, name: format_address(address), perms: Perms::default(), displays: vec![], display: String::new(),
-                password_error: None, blocked: false, cursor: None, cursor_visible: true, cursor_changed: false, chat: vec![], copying: false,
+                password_error: None, blocked: false, admin_window: false, cursor: None, cursor_visible: true, cursor_changed: false, chat: vec![], copying: false,
                 quality: Quality::Balanced, audio: false, stats: String::new(),
             }),
             picture: Mutex::new(None),
@@ -204,7 +205,7 @@ impl Client {
         let (mut tx, mut ctrl) = conn.open_bi().await?;
         let _ = tx.set_priority(10);
         let signature = hex(&me.sign(&caller_statement(&ep.id(), &host)).to_bytes());
-        send_msg(&mut tx, &ToHost::Hello { name: config.name.clone(), identity: hex(me.public().as_bytes()), signature, resume: resume.clone() }).await?;
+        send_msg(&mut tx, &ToHost::Hello { name: config.name.clone(), identity: hex(me.public().as_bytes()), signature, resume: resume.clone(), level: 1 }).await?;
 
         // All reading happens in one task, so no message is ever cut in half.
         let (msgs, mut inbox) = mpsc::unbounded_channel::<ToViewer>();
@@ -245,6 +246,7 @@ impl Client {
                                 let mut s = self.state.lock().unwrap();
                                 (s.phase, s.name, s.perms, s.displays, s.display) = (Phase::Live, name, perms, displays, display);
                                 s.password_error = None;
+                                s.admin_window = false;
                                 (s.quality, s.audio)
                             };
                             let _ = out.send(ToHost::Quality(quality));
@@ -259,6 +261,7 @@ impl Client {
                         }
                         ToViewer::Displays { displays, display } => self.set(|s| (s.displays, s.display) = (displays, display)),
                         ToViewer::Perms(p) => self.set(|s| s.perms = p),
+                        ToViewer::AdminWindow(b) => self.set(|s| s.admin_window = b),
                         ToViewer::Blocked(b) => self.set(|s| s.blocked = b),
                         ToViewer::Cursor { shape, rgba, visible } => self.set(|s| {
                             s.cursor_visible = visible;

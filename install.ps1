@@ -1,4 +1,4 @@
-# PeerDesk installer. Installs for the current user only; no administrator rights needed.
+# PeerDesk installer. Installs for the current user only. PeerDesk itself then asks to run as administrator.
 #
 #   irm https://github.com/OWNER/peerdesk/releases/latest/download/install.ps1 | iex
 #

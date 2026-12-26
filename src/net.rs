@@ -121,7 +121,7 @@ pub enum Input {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum ToHost {
-    Hello { name: String, identity: String, signature: String, resume: Option<String> },
+    Hello { name: String, identity: String, signature: String, resume: Option<String>, #[serde(default)] level: u32 },
     Password(String),
     Ack(u32),
     KeyFrame,
@@ -145,6 +145,8 @@ pub enum ToViewer {
     Cursor { shape: Option<crate::capture::CursorShape>, rgba: String, visible: bool },
     /// The screen can't be shown at the moment, for example during a UAC prompt.
     Blocked(bool),
+    /// An administrator window is in front, which ignores remote input. Only for level 1 and up.
+    AdminWindow(bool),
     Chat(String),
     ClipDone(u64),
     Bye(String),

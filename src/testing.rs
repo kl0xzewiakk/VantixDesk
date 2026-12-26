@@ -41,7 +41,7 @@ pub fn viewer(c: Arc<Client>, ctx: eframe::egui::Context) {
             let transfers: Vec<_> = c.transfers.list.lock().unwrap().iter().map(|t| json!([t.name, format!("{:?}", t.state), t.incoming])).collect();
             println!("{}", json!({
                 "phase": format!("{:?}", s.phase), "name": s.name, "stats": s.stats, "displays": s.displays, "display": s.display,
-                "control": s.perms.control, "chat": s.chat, "clip": clip_state(), "transfers": transfers, "wrong": s.password_error, "blocked": s.blocked, "cursor": s.cursor.is_some(),
+                "control": s.perms.control, "chat": s.chat, "clip": clip_state(), "transfers": transfers, "wrong": s.password_error, "blocked": s.blocked, "admin": s.admin_window, "cursor": s.cursor.is_some(),
                 "frames": c.counters.frames.load(Relaxed), "sound": c.counters.sound.load(Relaxed), "reconnects": c.counters.reconnects.load(Relaxed),
                 "memory": memory(), "catching": crate::input::CATCH_KEYS.load(Relaxed), "focused": ctx.input(|i| i.viewport().focused), "box": ctx.memory(|m| m.focused().is_some()),
             }));
