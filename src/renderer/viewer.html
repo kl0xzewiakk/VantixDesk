@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; img-src 'self' data:">
+<title>PeerDesk</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="viewer">
+<header id="toolbar">
+  <strong id="peer"></strong>
+  <span id="view-only" class="tag" hidden>View only</span>
+  <span id="stats" class="muted"></span>
+  <span class="grow"></span>
+  <select id="display" aria-label="Screen" hidden></select>
+  <select id="quality" aria-label="Picture quality">
+    <option value="sharp">Sharp text</option>
+    <option value="balanced" selected>Balanced</option>
+    <option value="fast">Slow network</option>
+  </select>
+  <select id="keys" aria-label="Send keys">
+    <option value="">Send keys…</option>
+    <option value="win">Windows key</option>
+    <option value="alttab">Alt+Tab</option>
+    <option value="altf4">Alt+F4</option>
+    <option value="desktop">Show desktop (Win+D)</option>
+    <option value="winr">Run (Win+R)</option>
+    <option value="taskmgr">Task Manager (Ctrl+Shift+Esc)</option>
+  </select>
+  <button id="zoom">Actual size</button>
+  <button id="audio">Hear sound</button>
+  <button id="send-file">Send file</button>
+  <button id="panel">Chat &amp; files</button>
+  <button id="fullscreen">Full screen</button>
+  <button id="disconnect" class="danger">Disconnect</button>
+</header>
+<main>
+  <div id="stage" tabindex="0"><video id="screen" autoplay playsinline></video></div>
+  <aside id="side" hidden>
+    <section><div class="row spread"><h2>Files</h2><button id="open-downloads" class="link">Open folder</button></div><div id="transfers"></div></section>
+    <section class="chat"><h2>Chat</h2><div id="chat-log"></div>
+      <form id="chat-form" class="row"><input id="chat-input" aria-label="Message" placeholder="Write a message" maxlength="4000" autocomplete="off"><button>Send</button></form></section>
+  </aside>
+  <div id="reconnecting" class="toast" hidden>Connection interrupted. Reconnecting…</div>
+  <div id="connect-status">
+    <div class="status-card">
+      <div id="spinner" class="spinner"></div>
+      <h1 id="status-title">Connecting</h1>
+      <p id="status-detail" class="muted"></p>
+      <div id="verify" hidden>
+        <div id="code" class="code"></div>
+        <form id="password-form" hidden>
+          <label for="password">Or use the access password</label>
+          <div class="row"><input id="password" type="password" required autocomplete="off"><button class="primary">Connect</button></div>
+          <p id="password-error" class="error" role="alert"></p>
+        </form>
+      </div>
+      <div id="end-actions" class="row centre" hidden><button id="retry" class="primary">Try again</button><button id="close">Close</button></div>
+    </div>
+  </div>
+</main>
+<input id="file-picker" type="file" multiple hidden>
+<script src="common.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

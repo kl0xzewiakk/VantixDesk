@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>PeerDesk</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="home">
+<header>
+  <img src="../../assets/icon.png" alt="" width="28" height="28"><strong>PeerDesk</strong>
+  <span class="grow"></span>
+  <span id="status" class="status"></span>
+  <button id="open-settings">Settings</button>
+</header>
+<main>
+  <section id="setup" class="card" hidden>
+    <h1>Choose how your computers find each other</h1>
+    <p>PeerDesk has no central company server. One computer (or a small server) introduces your devices to each other. The session itself then runs directly between them.</p>
+    <div class="columns">
+      <div><h2>This is the first computer</h2><p class="muted">Run the server here. Leave PeerDesk open while others connect. Windows may ask to allow it through the firewall.</p>
+        <button id="setup-host" class="primary">Run the server here</button></div>
+      <form id="setup-join"><h2>I already have a server</h2><label for="setup-url" class="muted">Its address, for example 192.168.1.20 or wss://desk.example.com</label>
+        <div class="row"><input id="setup-url" required autocomplete="off" spellcheck="false"><button>Use it</button></div><p class="error" role="alert"></p></form>
+    </div>
+  </section>
+
+  <div id="sessions"></div>
+
+  <div class="columns" id="home">
+    <section class="card">
+      <h2>This computer</h2>
+      <div class="row spread"><div id="my-id" class="address">– – –</div><button id="copy-id">Copy</button></div>
+      <p id="my-hint" class="muted"></p>
+      <p id="lan" class="muted" hidden></p>
+    </section>
+    <section class="card">
+      <h2>Control another computer</h2>
+      <form id="connect" class="row"><input id="peer-id" class="address-input" aria-label="Address" placeholder="Address" inputmode="numeric" autocomplete="off"><button class="primary">Connect</button></form>
+      <p id="connect-error" class="error" role="alert"></p>
+    </section>
+  </div>
+  <section id="recents-section" hidden><h2>Recent</h2><div id="recents"></div></section>
+</main>
+
+<dialog id="settings">
+  <form method="dialog" class="row spread"><h1>Settings</h1><button>Done</button></form>
+  <label class="field">Name of this computer<input id="s-name" maxlength="60"></label>
+  <fieldset><legend>Incoming connections</legend>
+    <label class="check"><input type="checkbox" id="s-incoming"> Let others ask to connect to this computer</label>
+    <label class="check"><input type="checkbox" id="s-startup"> Start with Windows, in the background</label>
+    <form id="s-password-form"><label for="s-password">Access password</label>
+      <p class="muted">Anyone with this password can control this computer without someone accepting here. Use at least 10 characters.</p>
+      <div class="row"><input id="s-password" type="password" minlength="10" required autocomplete="new-password"><button id="s-password-save">Set password</button><button type="button" id="s-password-clear">Remove</button></div>
+      <p id="s-password-status" role="status"></p></form>
+  </fieldset>
+  <fieldset><legend>Server</legend>
+    <label class="check"><input type="checkbox" id="s-run"> Run the server on this computer</label>
+    <form id="s-server-form"><label for="s-server">Server address</label>
+      <div class="row"><input id="s-server" autocomplete="off" spellcheck="false"><button>Save</button></div></form>
+    <p id="s-server-error" class="error" role="alert"></p>
+  </fieldset>
+  <p id="version" class="muted"></p>
+</dialog>
+<input id="file-picker" type="file" multiple hidden>
+<script src="common.js"></script>
+<script src="host.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
