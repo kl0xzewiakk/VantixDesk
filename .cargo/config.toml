@@ -1,0 +1,3 @@
+# No Visual C++ runtime needed on the PCs that run it.
+[target.'cfg(windows)']
+rustflags = ["-Ctarget-feature=+crt-static"]

@@ -1,5 +1,5 @@
-# Raise "version" in package.json on main, and this builds the installer and
-# publishes it as a release. Installed copies of PeerDesk then update themselves.
+# Raise "version" in Cargo.toml on main, and this builds PeerDesk and publishes
+# it as a release. Installed copies then update themselves.
 name: Release
 on:
   push:
@@ -16,34 +16,35 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
+      PEERDESK_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
       - name: Is this a new version?
         id: version
         run: |
-          v=$(node -p "require('./package.json').version")
-          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
           if gh release view "v$v" > /dev/null 2>&1; then
-            echo "v$v is already released. Raise the version in package.json to publish a new one."
+            echo "v$v is already released. Raise the version in Cargo.toml to publish a new one."
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-      - run: npm ci
-      - run: npm test
+      - run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      # The version in Cargo.lock follows Cargo.toml by itself, so no --locked here.
+      - run: cargo test --bin peerdesk
       - name: Build
         if: steps.version.outputs.new
-        run: >
-          npx electron-builder --win --publish never
-          -c.publish.provider=github
-          -c.publish.owner="${GITHUB_REPOSITORY%/*}"
-          -c.publish.repo="${GITHUB_REPOSITORY#*/}"
+        run: |
+          cargo build --release
+          mkdir out
+          cp target/release/peerdesk.exe out/
+          out/peerdesk.exe is-version "${{ steps.version.outputs.version }}"
+          printf '{"version":"%s","sha256":"%s"}\n' "${{ steps.version.outputs.version }}" "$(sha256sum out/peerdesk.exe | cut -d' ' -f1)" > out/latest.json
+          sed "s#OWNER/peerdesk#$GITHUB_REPOSITORY#g" install.ps1 > out/install.ps1
       - name: Publish
         if: steps.version.outputs.new
         run: >
-          gh release create "${{ steps.version.outputs.tag }}"
-          dist/*.exe dist/*.exe.blockmap dist/latest.yml
-          --target "$GITHUB_SHA" --title "PeerDesk ${{ steps.version.outputs.tag }}" --generate-notes
+          gh release create "v${{ steps.version.outputs.version }}"
+          out/peerdesk.exe out/latest.json out/install.ps1
+          --target "$GITHUB_SHA" --title "PeerDesk ${{ steps.version.outputs.version }}" --generate-notes

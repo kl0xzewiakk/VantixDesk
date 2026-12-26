@@ -1,106 +1,84 @@
 # PeerDesk
 
-Remote desktop you run yourself. See and control another Windows PC, send files, share copied text, hear its sound and chat. There are no accounts, licence keys, session limits or paid tiers.
+Remote desktop for Windows. No accounts, no licence keys, no session limits. One native program written in Rust.
 
-## Features
+## Install
 
-- Live screen up to 60 fps, with screen switching, sound and full screen
-- Mouse and keyboard control, including shortcuts such as Alt+Tab in full screen
-- Copy on one PC and paste on the other, both ways: text, formatted text and images
-- File transfer both ways, chat
-- Installed copies update themselves from GitHub releases
-- 9-digit addresses, a list of recent computers
-- Optional access password for computers with nobody in front of them
-- A bar on the controlled PC, always visible, with a Disconnect button
-- Permissions that can be switched off during a session
+Open PowerShell, paste this and press Enter:
 
-## Try it
-
-You need [Node.js](https://nodejs.org) 22 or newer.
-
-```
-npm install
-npm start
+```powershell
+irm https://github.com/OWNER/peerdesk/releases/latest/download/install.ps1 | iex
 ```
 
-`npm run dist` builds an installer into `dist/`. It is not code-signed, so Windows SmartScreen warns the first time. If the build stops with "could not open file", move the project to a shorter path such as `C:\dev\peerdesk`.
+(Replace `OWNER` with the GitHub account this repository belongs to.)
 
-### On your home or office network
+It installs for the current user, needs no administrator rights, and opens PeerDesk. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
 
-1. On the first computer, choose **Run the server here**. Allow PeerDesk through the Windows firewall when asked. The window then shows an address such as `192.168.1.20`.
-2. On every other computer, choose **I already have a server** and enter that address.
-3. Type the 9-digit address of the computer you want to control and press **Connect**.
-4. Check that both screens show the same 6-digit code, then accept on the other computer.
+## Use
 
-### Over the internet
+1. Both people open PeerDesk. Each computer has a 10-digit address.
+2. Type the other computer's address and press **Connect**.
+3. The other person checks your address, and accepts. You can only watch, unless they tick "Use my mouse and keyboard".
 
-Put the small server on a machine that everyone can reach:
+From a terminal: `& "$env:LOCALAPPDATA\Programs\PeerDesk\peerdesk.exe" connect 1234567890`
 
-```
-docker build -t peerdesk-server -f server/Dockerfile .
-docker run -d --restart unless-stopped -p 21900:21900 -v peerdesk:/data peerdesk-server
-```
-
-Put it behind a reverse proxy with HTTPS, set `TRUST_PROXY=1`, and enter `wss://your-domain` in the app.
-
-Most connections then run directly between the two computers. Some mobile and company networks block that. For those, run a TURN relay such as [coturn](https://github.com/coturn/coturn) with `use-auth-secret`, and tell the server about it.
-
-| Variable | Meaning |
+| What | How |
 | --- | --- |
-| `PORT`, `HOST` | Where to listen (default: 21900 on all interfaces) |
-| `DATA_FILE` | Where registered addresses are kept |
-| `TURN_URLS`, `TURN_SECRET` | Relay addresses (comma-separated) and coturn's `static-auth-secret` |
-| `STUN_URLS` | Default is Google's public STUN server. Set it to your own, or leave it empty for local networks only |
-| `TRUST_PROXY=1` | Read the caller's IP from `X-Forwarded-For`. Only behind a proxy |
-| `TLS_CERT`, `TLS_KEY` | Certificate files, to serve `wss://` without a proxy |
+| Picture | Full resolution, up to 60 fps, H.264 on the graphics card where there is one |
+| Keyboard | Including the Windows key, Alt+Tab and AltGr. Full screen: Ctrl+Alt+Enter |
+| Copy and paste | Text, formatted text, pictures and files up to 500 MB, both ways |
+| Files | Drop them on the picture, or press **Send file**. Zip folders first |
+| Also | Several screens, sound, chat, access password for your own PCs, start with Windows |
 
-## Releases and automatic updates
+If the connection drops, the session window reconnects by itself for up to 10 minutes, without asking again.
 
-Change `"version"` in `package.json` on the `main` branch, for example from `0.2.0` to `0.2.1`. The [release workflow](.github/workflows/release.yml) then runs the tests, builds the installer and publishes it as a release. Pushes that don't change the version publish nothing.
+Your address stays the same when you close and reopen PeerDesk. Computers you connected to are listed under Recent; one click calls them again.
 
-Installed copies check for a new release at start and every hour. They download it, then install it and restart once nobody is connected and the window is not in use. This can be turned off in Settings.
+The access password also only allows watching. For your own PCs, turn on mouse and keyboard for it in Settings.
 
-- The repository must be **public**. Other PCs can't download releases from a private one.
-- Install from the repository's Releases page. An installer built by hand doesn't know where to look for updates.
-- Whoever can push to this repository can run code on every PC that has PeerDesk. Protect the GitHub account with two-factor authentication.
+## Limits
 
-## Security
+- Windows 10 and 11, 64-bit.
+- During an administrator (UAC) prompt or on the lock screen the picture pauses and can't be controlled. Programs running as administrator ignore remote input, unless PeerDesk runs as administrator too. Ctrl+Alt+Del can't be sent.
+- PeerDesk runs after someone signs in to Windows. It is not a system service.
+- Both computers need internet access to find each other, even in the same network.
+- Version 0.3 can't connect to the older Electron versions 0.1 and 0.2.
 
-- Screen, input, files, clipboard and chat travel over WebRTC, encrypted between the two computers. The server passes only set-up messages. A TURN relay passes only encrypted data.
-- Nothing is shared until someone accepts, or the access password is correct.
-- The 6-digit code comes from both ends' encryption keys. If it matches, nobody is sitting in between, including the server. Compare it by phone, not in the chat.
-- The access password is never sent. The viewer proves that it knows it, and the controlled PC proves it back. Five wrong tries block that caller for 10 minutes. A malicious server could try to guess a weak password offline, so use a long one.
-- Password-derived keys and device tokens are stored in your Windows user profile. Other programs running as you can read them.
+## Privacy and safety
+
+- Everything between the two computers is encrypted end to end ([iroh](https://www.iroh.computer), QUIC with TLS 1.3).
+- An address is derived from the computer's cryptographic key and is checked on connecting, so another computer can't simply claim it. With 10 digits, finding a second key for one address takes enormous computing effort, but is not impossible.
+- PeerDesk uses the public servers run by n0, the makers of iroh, to find computers and help them connect. These see IP addresses and public keys. When no direct connection is possible they pass on the data, which they can't read. They come without a service guarantee.
+- A green bar is shown on the controlled computer for the whole session, with a Disconnect button.
+- Five wrong access passwords block that caller for 10 minutes.
 - This project has had no independent security audit.
 
 **Remote access scams are common. Never let someone connect because they called you.**
 
-## Limits
+## Release a new version
 
-- Only Windows PCs can be controlled. The code can run on macOS and Linux as a viewer, but this is untested.
-- Windows hides administrator (UAC) prompts and the sign-in screen from normal programs, so those can't be seen or controlled. Ctrl+Alt+Del can't be sent either. To control programs that run as administrator, start PeerDesk as administrator.
-- PeerDesk runs after a user signs in to Windows. It is not a system service.
-- Copied files are not pasted across. Drag them onto the picture or use **Send file**. Zip folders first.
-- Both PCs need the same generation of PeerDesk; 0.1 can't connect to 0.2.
+Raise `version` in `Cargo.toml` and push to `main`. The [workflow](.github/workflows/release.yml) builds it and publishes a release. Installed copies look for a new version every hour and install it when nobody is using them.
 
-## Development
+The repository has to be **public** for the installer and updates to work. Whoever can push to it can run software on every computer that has PeerDesk, so protect the GitHub account with two-factor authentication.
 
-```
-npm test              # unit tests
-npm run test:e2e      # these three run two real copies of the app on this PC
-npm run test:typing   # and briefly use its mouse, keyboard and clipboard
-npm run test:quality
+## Build and test
+
+Needs [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
+
+```powershell
+cargo build --release
+cargo test --features testing
 ```
 
-| Path | What is there |
+The tests run two copies against each other and need a desktop and internet. For an endurance test, set `$env:PEERDESK_SOAK = 60` (minutes).
+
+| File | Contents |
 | --- | --- |
-| `server/` | Rendezvous server; also runs inside the app |
-| `src/main/` | Windows, settings, authentication, mouse and keyboard injection |
-| `src/renderer/host.js` | The controlled side of a session |
-| `src/renderer/viewer.js` | The controlling side of a session |
+| `host.rs` | Controlled side: requests, permissions, sending the picture |
+| `client.rs`, `viewer.rs` | Controlling side: connection and window |
+| `net.rs` | Addresses, lookup, messages |
+| `capture.rs`, `codec.rs`, `audio.rs` | Screen, H.264, sound |
+| `input.rs`, `clip.rs`, `files.rs` | Mouse and keyboard, clipboard, files |
+| `update.rs`, `install.ps1` | Updates and installer |
 
-PeerDesk is an independent project and is not connected to AnyDesk.
-
-## Licence
-
-[MIT](LICENSE): use, change and share it for free, commercially too.
+PeerDesk is an independent project and is not connected to AnyDesk. [MIT licence](LICENSE).

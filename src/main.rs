@@ -1,0 +1,95 @@
+#![windows_subsystem = "windows"]
+//! PeerDesk: remote desktop without accounts, licences or limits.
+//!
+//!   peerdesk                    the main window
+//!   peerdesk --hidden           start in the background, next to the clock
+//!   peerdesk connect <address>  control another computer
+mod app;
+mod audio;
+mod capture;
+mod client;
+mod clip;
+mod codec;
+mod config;
+mod files;
+mod host;
+mod input;
+mod net;
+mod overlay;
+mod startup;
+#[cfg(feature = "testing")]
+mod testing;
+mod ui;
+mod update;
+mod viewer;
+
+use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{HSTRING, w};
+
+pub use config::log;
+
+pub fn open_downloads() {
+    let dir = config::downloads();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    std::panic::set_hook(Box::new(|p| log(&format!("internal error: {p}"))));
+    unsafe {
+        // Real pixels everywhere, or clicks would land in the wrong place on scaled screens.
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = windows::Win32::Media::timeBeginPeriod(1);
+    }
+    let r = match args.first().map(String::as_str) {
+        // Used by the updater to try out a download.
+        Some("is-version") => std::process::exit(if args.get(1).is_some_and(|v| v == update::VERSION) { 0 } else { 1 }),
+        Some("connect") => match net::parse_address(&args[1..].concat()) {
+            Some(a) => viewer::run(a),
+            None => Err(anyhow::anyhow!("Usage: peerdesk connect <10-digit address>")),
+        },
+        None | Some("--hidden" | "--updated") => main_window(&args),
+        Some(other) => Err(anyhow::anyhow!("Unknown option {other}.\n\npeerdesk\npeerdesk --hidden\npeerdesk connect <address>")),
+    };
+    if let Err(e) = r {
+        log(&format!("{e:#}"));
+        let text = HSTRING::from(format!("{e:#}"));
+        unsafe { MessageBoxW(None, &text, w!("PeerDesk"), MB_ICONERROR); }
+        std::process::exit(1);
+    }
+}
+
+fn main_window(args: &[String]) -> anyhow::Result<()> {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    config::dir().hash(&mut h);
+    let id = h.finish();
+    let updated = args.iter().any(|a| a == "--updated");
+    // One copy per user. A second one only brings the first to the front.
+    let started = Instant::now();
+    unsafe {
+        let show = CreateEventW(None, false, false, &HSTRING::from(format!("PeerDeskShow-{id:x}")))?;
+        loop {
+            let m = CreateMutexW(None, false, &HSTRING::from(format!("PeerDeskRunning-{id:x}")))?;
+            if GetLastError() != ERROR_ALREADY_EXISTS { break } // held until the process ends
+            let _ = CloseHandle(m);
+            if !updated || started.elapsed() > Duration::from_secs(20) {
+                SetEvent(show)?;
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(100)); // the old version is closing
+        }
+        update::clean_up();
+        let show = show.0 as isize;
+        app::run(args.iter().any(|a| a == "--hidden"), move |f| {
+            std::thread::spawn(move || loop {
+                if WaitForSingleObject(HANDLE(show as *mut _), INFINITE) != WAIT_OBJECT_0 { return }
+                f();
+            });
+        })
+    }
+}
