@@ -1,7 +1,7 @@
 //! Mouse and keyboard: injecting on the controlled PC, catching on the controlling one.
 use crate::net::Input;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tokio::sync::mpsc::UnboundedSender;
 use windows::Win32::Foundation::*;
@@ -163,16 +163,24 @@ fn key(scan: u16, down: bool) {
 /// Set while the remote picture has the focus. Only then are keys caught.
 pub static CATCH_KEYS: AtomicBool = AtomicBool::new(false);
 pub static TOGGLE_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+/// The other PC has several screens, so Ctrl+Alt+Left/Right switch between them.
+pub static SEVERAL_SCREENS: AtomicBool = AtomicBool::new(false);
+/// How many screens to go forward (or back).
+pub static SWITCH_SCREEN: AtomicI32 = AtomicI32::new(0);
+/// An arrow key that switched is still down: its repeats must not switch again.
+static ARROW_DOWN: AtomicBool = AtomicBool::new(false);
 
 struct Hook {
     out: UnboundedSender<(u16, bool)>,
     held: Mutex<HashSet<u16>>,
+    /// Makes the window look at the switches above.
+    wake: Box<dyn Fn() + Send + Sync>,
 }
 static HOOK: OnceLock<Hook> = OnceLock::new();
 
 /// Sends every key to `out`, including the Windows key and Alt+Tab, and keeps them
 /// from this PC, while CATCH_KEYS is set.
-pub fn start_hook(out: UnboundedSender<(u16, bool)>) {
+pub fn start_hook(out: UnboundedSender<(u16, bool)>, wake: impl Fn() + Send + Sync + 'static) {
     #[cfg(feature = "testing")]
     if std::env::var_os("PEERDESK_NO_HOOK").is_some() {
         return;
@@ -183,7 +191,7 @@ pub fn start_hook(out: UnboundedSender<(u16, bool)>) {
     if let Err(e) = unsafe { RegisterRawInputDevices(&raw, size_of::<RAWINPUTDEVICE>() as u32) } {
         crate::log(&format!("raw input stays on: {e}"));
     }
-    if HOOK.set(Hook { out, held: Mutex::default() }).is_err() {
+    if HOOK.set(Hook { out, held: Mutex::default(), wake: Box::new(wake) }).is_err() {
         return;
     }
     std::thread::spawn(|| unsafe {
@@ -213,11 +221,23 @@ unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let real = k.dwExtraInfo != MARK && k.scanCode != 0 && k.scanCode < 0x100;
             let scan = k.scanCode as u16 | if k.flags.contains(LLKHF_EXTENDED) { 0xe000 } else { 0 };
             let mut held = hook.held.lock().unwrap_or_else(|e| e.into_inner());
+            let arrow = real && matches!(scan, 0xe04b | 0xe04d);
+            if arrow && !down && ARROW_DOWN.swap(false, Ordering::Relaxed) {
+                return LRESULT(1);
+            }
             if CATCH_KEYS.load(Ordering::Relaxed) && in_front() && k.dwExtraInfo != MARK {
                 if real {
                     let ctrl_alt = held.contains(&0x1d) && held.contains(&0x38);
                     if down && scan == 0x1c && ctrl_alt {
                         TOGGLE_FULLSCREEN.store(true, Ordering::Relaxed);
+                        (hook.wake)();
+                        return LRESULT(1);
+                    }
+                    if down && arrow && (ARROW_DOWN.load(Ordering::Relaxed) || ctrl_alt && SEVERAL_SCREENS.load(Ordering::Relaxed)) {
+                        if !ARROW_DOWN.swap(true, Ordering::Relaxed) {
+                            SWITCH_SCREEN.fetch_add(if scan == 0xe04d { 1 } else { -1 }, Ordering::Relaxed);
+                            (hook.wake)();
+                        }
                         return LRESULT(1);
                     }
                     if down { held.insert(scan); } else { held.remove(&scan); }

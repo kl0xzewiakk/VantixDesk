@@ -23,7 +23,7 @@ From a terminal: `& "$env:LOCALAPPDATA\Programs\PeerDesk\peerdesk.exe" connect 1
 | What | How |
 | --- | --- |
 | Picture | Full resolution, up to 60 fps, H.264 on the graphics card where there is one |
-| Keyboard | Including the Windows key, Alt+Tab and AltGr. Full screen: Ctrl+Alt+Enter |
+| Keyboard | Including the Windows key, Alt+Tab and AltGr. Full screen: Ctrl+Alt+Enter. Next or previous screen of the other PC: Ctrl+Alt+Right / Left |
 | Copy and paste | Text, formatted text, pictures and files up to 500 MB, both ways |
 | Files | Drop them on the picture, or press **Send file**. Zip folders first |
 | Also | Several screens, sound, chat, access password for your own PCs, start with Windows |

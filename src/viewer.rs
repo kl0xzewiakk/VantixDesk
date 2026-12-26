@@ -1,7 +1,7 @@
 //! The session window. It runs as its own process, so nothing that happens in it can
 //! disturb the main app or other sessions.
 use crate::client::{Client, Command, Phase};
-use crate::input::{self, CATCH_KEYS, TOGGLE_FULLSCREEN};
+use crate::input::{self, CATCH_KEYS, SEVERAL_SCREENS, SWITCH_SCREEN, TOGGLE_FULLSCREEN};
 use crate::net::{Input, Quality, ToHost};
 use crate::ui::{self, bold, muted};
 use eframe::egui::{self, Align2, Color32, PointerButton, Rect, RichText, ViewportCommand, pos2, vec2};
@@ -20,7 +20,8 @@ pub fn run(address: u64) -> anyhow::Result<()> {
         let ctx = cc.egui_ctx.clone();
         let client = Client::start(address, move || ctx.request_repaint());
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        input::start_hook(tx);
+        let ctx = cc.egui_ctx.clone();
+        input::start_hook(tx, move || ctx.request_repaint());
         let c = client.clone();
         std::thread::spawn(move || while let Some((scan, down)) = rx.blocking_recv() {
             let _ = c.commands.send(Command::Key(scan, down));
@@ -29,7 +30,7 @@ pub fn run(address: u64) -> anyhow::Result<()> {
         crate::testing::viewer(client.clone(), cc.egui_ctx.clone());
         let gl = cc.gl.clone().ok_or("no OpenGL")?;
         let screen = Screen::new(&gl).map_err(|e| e.to_string())?;
-        Ok(Box::new(Window { client, screen: Arc::new(Mutex::new(screen)), cursor: None, focus: true, side: false, full: false, bar_until: 0.0, actual: false, draft: String::new(), password: String::new(), seen: (0, 0), pressed: vec![], title: String::new(), first: true }))
+        Ok(Box::new(Window { client, screen: Arc::new(Mutex::new(screen)), cursor: None, focus: true, side: false, full: false, bar_until: 0.0, actual: false, draft: String::new(), password: String::new(), seen: (0, 0), pressed: vec![], title: String::new(), first: true, switched: -9.0 }))
     })).map_err(|e| anyhow::anyhow!("the window could not be opened: {e}"))
 }
 
@@ -49,6 +50,12 @@ struct Window {
     pressed: Vec<u8>,
     title: String,
     first: bool,
+    /// When the screen was last switched, to show its number for a moment.
+    switched: f64,
+}
+
+fn step(at: usize, by: i32, count: usize) -> usize {
+    (at as i64 + by as i64).rem_euclid(count.max(1) as i64) as usize
 }
 
 impl eframe::App for Window {
@@ -92,6 +99,19 @@ impl Window {
         self.full = on;
         self.bar_until = ctx.input(|i| i.time) + 3.0;
         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(on));
+    }
+
+    fn show_screen(&mut self, ctx: &egui::Context, pick: usize) {
+        let id = {
+            let mut s = self.client.state.lock().unwrap();
+            let Some(id) = s.displays.get(pick).map(|d| d.id.clone()) else { return };
+            if id == s.display { return }
+            s.display = id.clone();
+            id
+        };
+        self.client.say(ToHost::Display(id));
+        self.switched = ctx.input(|i| i.time);
+        ctx.request_repaint_after(Duration::from_millis(2100));
     }
 
     fn message(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, phase: Phase) {
@@ -150,6 +170,18 @@ impl Window {
         };
         if news.0 > self.seen.0 || news.1 > self.seen.1 { self.side = true; }
         self.seen = news;
+
+        let (count, at) = {
+            let s = self.client.state.lock().unwrap();
+            (s.displays.len(), s.displays.iter().position(|d| d.id == s.display).unwrap_or(0))
+        };
+        SEVERAL_SCREENS.store(count > 1, Relaxed);
+        // When only watching, the keys arrive here instead of in the keyboard hook.
+        let by = SWITCH_SCREEN.swap(0, Relaxed) + ctx.input(|i| i.events.iter().map(|e| match e {
+            egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } if modifiers.ctrl && modifiers.alt => match key { egui::Key::ArrowRight => 1, egui::Key::ArrowLeft => -1, _ => 0 },
+            _ => 0,
+        }).sum::<i32>());
+        if by != 0 && count > 1 && !reconnecting { self.show_screen(ctx, step(at, by, count)); }
 
         // In full screen the toolbar appears when the mouse touches the top edge.
         let time = ctx.input(|i| i.time);
@@ -227,6 +259,12 @@ impl Window {
                 egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(n));
             });
         }
+        if note.is_none() && count > 1 && time - self.switched < 2.0 {
+            let at = { let s = self.client.state.lock().unwrap(); s.displays.iter().position(|d| d.id == s.display).unwrap_or(0) };
+            egui::Area::new(egui::Id::unique("screen number")).anchor(Align2::CENTER_TOP, vec2(0.0, 64.0)).interactable(false).show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(bold(format!("Screen {} of {count}", at + 1), 18.0)));
+            });
+        }
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             if perms.files { let _ = self.client.commands.send(Command::File(f.path().to_path_buf())); }
         }
@@ -274,17 +312,15 @@ impl Window {
                 open |= r.inner.is_some();
                 if quality != before { self.client.say(ToHost::Quality(quality)); }
                 if displays.len() > 1 {
-                    let label = |i: usize| format!("Screen {}", i + 1);
                     let at = displays.iter().position(|d| d.id == display).unwrap_or(0);
-                    let mut pick = at;
-                    let r = egui::ComboBox::from_id_salt("screen").width(90.0).selected_text(label(at)).show_ui(ui, |ui| for (i, d) in displays.iter().enumerate() {
-                        ui.selectable_value(&mut pick, i, format!("{} ({}×{})", label(i), d.width, d.height));
-                    });
-                    open |= r.inner.is_some();
-                    if pick != at {
-                        self.client.state.lock().unwrap().display = displays[pick].id.clone();
-                        self.client.say(ToHost::Display(displays[pick].id.clone()));
+                    // One click each. Laid out from the right, so the last one comes first.
+                    for (i, d) in displays.iter().enumerate().rev() {
+                        if ui.selectable_label(i == at, format!(" {} ", i + 1)).on_hover_text(format!("Screen {} ({}x{})\nCtrl+Alt+Left / Right", i + 1, d.width, d.height)).clicked() {
+                            self.show_screen(ctx, i);
+                            self.focus = true;
+                        }
                     }
+                    ui.small(muted("Screen"));
                 }
             });
         });
@@ -438,5 +474,15 @@ impl Screen {
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
             gl.active_texture(glow::TEXTURE0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn screens_go_round() {
+        assert_eq!(super::step(0, 1, 2), 1);
+        assert_eq!(super::step(1, 1, 2), 0);
+        assert_eq!(super::step(0, -1, 3), 2);
     }
 }
