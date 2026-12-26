@@ -7,10 +7,8 @@ Remote desktop for Windows. No accounts, no licence keys, no session limits. One
 Open PowerShell, paste this and press Enter:
 
 ```powershell
-irm https://github.com/OWNER/peerdesk/releases/latest/download/install.ps1 | iex
+irm https://github.com/kl0xzewiakk/peerdesk/releases/latest/download/install.ps1 | iex
 ```
-
-(Replace `OWNER` with the GitHub account this repository belongs to.)
 
 It installs for the current user, needs no administrator rights, and opens PeerDesk. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
 
