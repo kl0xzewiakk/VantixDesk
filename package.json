@@ -1,7 +1,7 @@
 {
   "name": "peerdesk",
   "productName": "PeerDesk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Self-hosted peer-to-peer remote desktop. No accounts, no licence keys, no session limits.",
   "main": "src/main/main.js",
   "license": "MIT",
@@ -13,11 +13,16 @@
     "test": "node --test tests/unit.test.js",
     "test:e2e": "node tests/e2e.js",
     "icons": "node scripts/make-icons.js",
-    "dist": "electron-builder --win --publish never"
+    "dist": "electron-builder --win --publish never",
+    "test:quality": "node tests/quality.js",
+    "test:typing": "node tests/typing.js"
   },
   "build": {
     "appId": "app.peerdesk.desktop",
-    "electronLanguages": ["en-US", "pl"],
+    "electronLanguages": [
+      "en-US",
+      "pl"
+    ],
     "files": [
       "src/**",
       "server/**",
@@ -29,21 +34,18 @@
     ],
     "win": {
       "target": [
-        "nsis",
-        "portable"
+        "nsis"
       ],
       "icon": "assets/icon.png"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
       "artifactName": "PeerDesk-Setup-${version}.${ext}"
-    },
-    "portable": {
-      "artifactName": "PeerDesk-Portable-${version}.${ext}"
     }
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "koffi": "^3.5.1",
     "ws": "^8.23.4"
   },
@@ -51,5 +53,10 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "playwright-core": "^1.66.1"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }

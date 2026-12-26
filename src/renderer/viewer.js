@@ -1,7 +1,7 @@
 'use strict';
 // The controlling side: one window per remote PC.
 const video = $('#screen');
-let pc, ctrl, input, files, me, my, transcript, salt, expectProof;
+let pc, ctrl, input, files, clip, me, my, transcript, salt, expectProof;
 let accepted = false, ended = false, canControl = false;
 let perms = {}, zoom = 'fit', audioOn = false, restarted = false, lostTimer;
 
@@ -21,7 +21,11 @@ async function start() {
   status(`Connecting to ${me.id}`);
   my = await pd.invoke('auth-nonce');
   pc = new RTCPeerConnection({ iceServers: await pd.invoke('ice') });
-  pc.addTransceiver('video', { direction: 'recvonly' });
+  const picture = pc.addTransceiver('video', { direction: 'recvonly' });
+  // Graphics cards encode H.264 themselves: sharper and smoother for far less data.
+  const codecs = RTCRtpReceiver.getCapabilities('video').codecs;
+  const h264 = (c) => c.mimeType === 'video/H264';
+  picture.setCodecPreferences([...codecs.filter(h264), ...codecs.filter((c) => !h264(c))]);
   pc.addTransceiver('audio', { direction: 'recvonly' });
   const stream = new MediaStream();
   pc.ontrack = (e) => {
@@ -34,6 +38,7 @@ async function start() {
 
   ctrl = pc.createDataChannel('ctrl');
   input = pc.createDataChannel('input');
+  clip = new ClipboardChannel(pc.createDataChannel('clipboard'), { allowed: () => accepted && perms.clipboard });
   files = new FileTransfer(pc.createDataChannel('files'), { approve: approveFile, onUpdate: onTransfer });
   ctrl.onopen = () => sendJson(ctrl, { t: 'hello', v: PROTOCOL, name: me.name, commit: my.commit });
   ctrl.onmessage = (e) => { const m = parseJson(e.data); if (m) control(() => onControl(m)); };
@@ -107,7 +112,6 @@ async function onControl(m) {
   else if (!accepted) return;
   else if (m.t === 'perms') setPerms(m.perms);
   else if (m.t === 'displays') setDisplays(m);
-  else if (m.t === 'clipboard' && perms.clipboard) pd.send('clipboard-write', m.text);
   else if (m.t === 'chat') {
     addChatLine($('#chat-log'), me.peer, String(m.text).slice(0, 4000), false);
     if ($('#side').hidden) togglePanel(true);
@@ -234,7 +238,23 @@ async function updateStats() {
 
 // ---------------------------------------------------------------- mouse and keyboard
 const live = () => accepted && !ended && perms.control && canControl;
-const sendInput = (ev) => { if (live()) sendJson(input, ev); };
+let held = null; // input waiting for the clipboard to arrive first
+const sendInput = (ev) => { if (live()) { if (held) held.push(ev); else sendJson(input, ev); } };
+
+// Copying and pasting quickly must not paste the previous contents.
+async function pasteAfterSync() {
+  if (held || !perms.clipboard) return;
+  held = [];
+  try {
+    const payload = await pd.invoke('clipboard-current');
+    if (payload) clip.send(payload);
+    await clip.run(() => {}); // everything sent so far has arrived
+  } finally {
+    const queue = held;
+    held = null;
+    for (const ev of queue) sendInput(ev);
+  }
+}
 
 function position(e) {
   const r = video.getBoundingClientRect();
@@ -284,22 +304,26 @@ stage.addEventListener('wheel', (e) => {
   sendInput({ k: 'wheel', dx: e.deltaX * unit * 1.2, dy: e.deltaY * unit * 1.2 });
 }, { passive: false });
 for (const type of ['keydown', 'keyup']) {
-  stage.addEventListener(type, (e) => {
-    if (!live() || !e.code) return;
+  // Listen on the whole window, so typing works wherever you last clicked. Only
+  // the chat box, the password box and the menus keep their own keys.
+  window.addEventListener(type, (e) => {
+    if (!live() || !e.code || e.target.closest?.('input, textarea, select')) return;
     e.preventDefault();
     e.stopPropagation();
+    const paste = (e.code === 'KeyV' && e.ctrlKey) || (e.code === 'Insert' && e.shiftKey);
+    if (type === 'keydown' && paste && !e.repeat) pasteAfterSync();
     // Windows reports PrintScreen only on release.
     if (e.code === 'PrintScreen' && type === 'keyup') sendInput({ k: 'key', code: e.code, down: true });
     sendInput({ k: 'key', code: e.code, down: type === 'keydown' });
-  });
+  }, true);
 }
 // Keys released while this window is not focused would otherwise stay held remotely.
-const release = () => { pressed.clear(); move = null; if (accepted) sendJson(ctrl, { t: 'release' }); };
+const release = () => { pressed.clear(); move = null; if (held) held = []; if (accepted) sendJson(ctrl, { t: 'release' }); };
 stage.addEventListener('blur', release);
 window.addEventListener('blur', release);
 
 // ---------------------------------------------------------------- clipboard, files, chat
-pd.on('clipboard', (text) => { if (accepted && perms.clipboard) sendJson(ctrl, { t: 'clipboard', text }); });
+pd.on('clipboard', (payload) => { if (accepted && perms.clipboard) clip.send(payload); });
 
 function togglePanel(open = $('#side').hidden) { $('#side').hidden = !open; }
 $('#panel').addEventListener('click', () => { togglePanel(); if (!$('#side').hidden) $('#chat-input').focus(); else refocus(); });

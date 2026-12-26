@@ -2,10 +2,26 @@
 // The controlled side: one HostSession per connected (or asking) device.
 
 const QUALITY = {
-  sharp: { hint: 'detail', prefer: 'maintain-resolution', bitrate: 25e6, fps: 30, scale: 1 },
-  balanced: { hint: 'motion', prefer: 'balanced', bitrate: 12e6, fps: 60, scale: 1 },
-  fast: { hint: 'motion', prefer: 'maintain-framerate', bitrate: 2.5e6, fps: 30, scale: 1.5 },
+  sharp: { hint: 'detail', bitrate: 40e6, fps: 30 },
+  balanced: { hint: 'detail', bitrate: 20e6, fps: 60 },
+  fast: { hint: 'detail', bitrate: 3e6, fps: 15 },
 };
+// WebRTC assumes a 0.3 Mbit/s link until it has measured it, which makes the first
+// seconds unreadable. Start higher; it still slows down by itself if that is too much.
+const START_KBPS = 8000;
+function withStartBitrate(desc) {
+  const sections = desc.sdp.split(/(?=^m=)/m).map((s) => {
+    if (!s.startsWith('m=video')) return s;
+    for (const [, pt] of [...s.matchAll(/^a=rtpmap:(\d+) (?:VP8|VP9|H264|AV1)\//gim)]) {
+      const extra = `x-google-start-bitrate=${START_KBPS}`;
+      const fmtp = new RegExp(`^(a=fmtp:${pt} [^\\r\\n]*)`, 'm');
+      s = fmtp.test(s) ? s.replace(fmtp, `$1;${extra}`)
+        : s.replace(new RegExp(`^(a=rtpmap:${pt} [^\\r\\n]*\\r\\n)`, 'm'), `$1a=fmtp:${pt} ${extra}\r\n`);
+    }
+    return s;
+  });
+  return { type: desc.type, sdp: sections.join('') };
+}
 const MAX_WAITING = 3;
 const hostSessions = new Map();
 
@@ -45,7 +61,7 @@ class HostSession {
       this.pc.onconnectionstatechange = () => this.onConnectionState();
       this.pc.ondatachannel = (e) => this.onChannel(e.channel);
     }
-    await this.pc.setRemoteDescription(desc);
+    await this.pc.setRemoteDescription(withStartBitrate(desc));
     // Senders are set up now but stay empty until the session is accepted.
     for (const t of this.pc.getTransceivers()) t.direction = 'sendonly';
     await this.pc.setLocalDescription(await this.pc.createAnswer());
@@ -72,6 +88,8 @@ class HostSession {
         const m = parseJson(e.data);
         if (m) pd.send('input', this.display.id, m);
       };
+    } else if (ch.label === 'clipboard') {
+      this.clip = new ClipboardChannel(ch, { allowed: () => this.state === 'active' && this.perms.clipboard });
     } else if (ch.label === 'files') {
       this.files = new FileTransfer(ch, {
         approve: async () => this.state === 'active' && this.perms.files,
@@ -114,7 +132,6 @@ class HostSession {
       if (d) { this.display = d; pd.send('release-input'); this.capture(); }
     } else if (m.t === 'quality' && Object.hasOwn(QUALITY, m.q)) { this.quality = m.q; this.media(() => this.applyQuality()); }
     else if (m.t === 'audio') { this.wantAudio = !!m.on; this.capture(); }
-    else if (m.t === 'clipboard' && this.perms.clipboard) pd.send('clipboard-write', m.text);
     else if (m.t === 'release') pd.send('release-input');
     else if (m.t === 'chat') this.onChat?.(this.name, String(m.text).slice(0, 4000), false);
   }
@@ -187,8 +204,8 @@ class HostSession {
     sender.track.contentHint = q.hint;
     const p = sender.getParameters();
     if (!p.encodings?.length) return;
-    p.degradationPreference = q.prefer;
-    Object.assign(p.encodings[0], { maxBitrate: q.bitrate, maxFramerate: q.fps, scaleResolutionDownBy: q.scale });
+    p.degradationPreference = 'maintain-resolution'; // a lower resolution makes text unreadable
+    Object.assign(p.encodings[0], { maxBitrate: q.bitrate, maxFramerate: q.fps });
     await sender.setParameters(p);
   }
 
@@ -238,8 +255,8 @@ pd.on('signal', ({ sid, from, data }) => {
   hostSessions.set(sid, s);
   s.onSignal(data);
 });
-pd.on('clipboard', (text) => {
-  for (const s of hostSessions.values()) if (s.state === 'active' && s.perms.clipboard) sendJson(s.ctrl, { t: 'clipboard', text });
+pd.on('clipboard', (payload) => {
+  for (const s of hostSessions.values()) if (s.state === 'active' && s.perms.clipboard) s.clip?.send(payload);
 });
 pd.on('displays-changed', () => { for (const s of hostSessions.values()) s.displaysChanged().catch((e) => s.end(e.message)); });
 pd.on('stop-all', () => { for (const s of [...hostSessions.values()]) s.end('The other side ended the session.'); });

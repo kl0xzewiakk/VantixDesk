@@ -2,13 +2,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const INVOKE = new Set([
-  'state', 'settings', 'password', 'connect', 'forget', 'copy', 'ice', 'viewer-info', 'fullscreen',
+  'state', 'settings', 'update-check', 'update-install', 'password', 'connect', 'forget', 'copy', 'ice', 'viewer-info', 'fullscreen',
   'auth-nonce', 'auth-verify-commit', 'auth-sas', 'auth-salt', 'auth-prove', 'auth-check',
-  'displays', 'file-begin', 'file-write', 'file-end', 'file-abort', 'open-downloads',
+  'clipboard-write', 'clipboard-current', 'displays', 'file-begin', 'file-write', 'file-end', 'file-abort', 'open-downloads',
 ]);
 const SEND = new Set([
   'signal', 'viewer-connected', 'input', 'release-input', 'host-sessions', 'attention',
-  'overlay-stop', 'clipboard-watch', 'clipboard-write',
+  'overlay-stop', 'clipboard-watch',
 ]);
 const RECEIVE = new Set(['state', 'signal', 'clipboard', 'displays-changed', 'stop-all', 'overlay']);
 

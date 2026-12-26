@@ -6,8 +6,10 @@ const os = require('os');
 const path = require('path');
 const auth = require('./auth');
 const { createSystemInjector } = require('./input');
+const { openClipboard, valid: validClip } = require('./clipboard');
 const { IncomingFiles } = require('./files');
 const { Signaling } = require('./signaling');
+const { createUpdates } = require('./updates');
 const { startServer } = require('../../server/server');
 
 if (process.env.PEERDESK_PROFILE) app.setPath('userData', path.resolve(process.env.PEERDESK_PROFILE));
@@ -18,7 +20,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 
 const page = (name) => path.join(__dirname, '..', 'renderer', name);
 const icon = path.join(__dirname, '..', '..', 'assets', 'icon.png');
-const startHidden = process.argv.includes('--hidden');
+let startHidden = process.argv.includes('--hidden');
 
 let mainWindow, overlay, tray, embeddedServer, injector, files;
 let serverError = '';
@@ -31,7 +33,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const ALL_PERMS = { control: true, clipboard: true, files: true, audio: true };
 let settings = {
   deviceName: os.hostname(), serverUrl: '', runServer: false, serverPort: 21900,
-  allowIncoming: true, unattended: null, startWithWindows: false, recents: [], identities: {},
+  allowIncoming: true, unattended: null, startWithWindows: false, autoUpdate: true, reopenHidden: false, recents: [], identities: {},
 };
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; }
@@ -99,6 +101,18 @@ async function applyServer() {
   } else signaling.connect(settings.serverUrl);
 }
 
+// ---------------------------------------------------------------- updates
+const updates = createUpdates({
+  auto: () => settings.autoUpdate,
+  busy: () => !!overlay || viewers.size > 0 || mainWindow.isFocused(),
+  onChange: () => pushState(),
+  beforeInstall() {
+    settings.reopenHidden = !mainWindow.isVisible(); // come back the way we were
+    saveSettings();
+    quitting = true;
+  },
+});
+
 // ---------------------------------------------------------------- state for the UI
 function lanAddresses() {
   return Object.values(os.networkInterfaces()).flat()
@@ -111,6 +125,7 @@ const publicState = () => ({
   serverPort: settings.serverPort, serverError, lan: settings.runServer ? lanAddresses() : [],
   allowIncoming: settings.allowIncoming, hasPassword: !!settings.unattended,
   startWithWindows: settings.startWithWindows, recents: settings.recents,
+  autoUpdate: settings.autoUpdate, update: updates.state,
   version: app.getVersion(), canBeControlled: !!injector, downloads: files.dir,
 });
 const pushState = () => toMain('state', publicState());
@@ -195,24 +210,40 @@ function updateOverlay(names) {
   win.loadFile(page('overlay.html'));
 }
 
-// ---------------------------------------------------------------- clipboard sync (text)
+// ---------------------------------------------------------------- clipboard sync
+let clip;
 let hostClipboard = false;
 let clipTimer = null;
-let lastClip = '';
-const CLIP_MAX = 1024 * 1024;
+let clipSeq = 0;
 function updateClipboardWatch() {
   const wanted = hostClipboard || [...viewers.values()].some((v) => v.clipboard);
   if (wanted && !clipTimer) {
-    lastClip = clipboard.readText();
-    clipTimer = setInterval(() => {
-      const text = clipboard.readText();
-      if (text === lastClip) return;
-      lastClip = text;
-      if (!text || text.length > CLIP_MAX) return;
-      if (hostClipboard) toMain('clipboard', text);
-      for (const v of viewers.values()) if (v.clipboard) v.win.webContents.send('clipboard', text);
-    }, 500);
+    clipSeq = clip.sequence();
+    clipTimer = setInterval(checkClipboard, 150);
   } else if (!wanted && clipTimer) { clearInterval(clipTimer); clipTimer = null; }
+}
+// Clipboard access is asynchronous; one at a time keeps our own writes from being
+// mistaken for something the user copied.
+let clipTail = Promise.resolve();
+function clipTurn(fn) {
+  const result = clipTail.then(fn);
+  clipTail = result.catch((e) => console.error('clipboard', e.message));
+  return result;
+}
+let checking = false;
+function checkClipboard() {
+  if (checking || clip.sequence() === clipSeq) return;
+  checking = true;
+  clipTurn(sendClipboard).catch(() => {}).finally(() => { checking = false; });
+}
+async function sendClipboard() {
+  const seq = clip.sequence();
+  if (seq === clipSeq) return;
+  const payload = await clip.read(); // if another program has it open, the next check tries again
+  clipSeq = seq;
+  if (!payload) return;
+  if (hostClipboard) toMain('clipboard', payload);
+  for (const v of viewers.values()) if (v.clipboard) { v.clipSeq = seq; v.win.webContents.send('clipboard', payload); }
 }
 
 // ---------------------------------------------------------------- IPC
@@ -237,6 +268,7 @@ function registerIpc() {
         args: app.isPackaged ? ['--hidden'] : [app.getAppPath(), '--hidden'],
       });
     }
+    if (typeof patch.autoUpdate === 'boolean') settings.autoUpdate = patch.autoUpdate;
     const serverChange = 'serverUrl' in patch || 'runServer' in patch;
     if ('serverUrl' in patch) settings.serverUrl = normaliseServer(patch.serverUrl);
     if (typeof patch.runServer === 'boolean') settings.runServer = patch.runServer;
@@ -244,6 +276,8 @@ function registerIpc() {
     if (serverChange) await applyServer();
     pushState();
   }));
+  h('update-check', onlyMain(() => updates.check()));
+  h('update-install', onlyMain(() => updates.install()));
   h('password', onlyMain(async (pw) => {
     settings.unattended = pw === null ? null : await auth.makePassword(pw);
     saveSettings(); pushState();
@@ -327,12 +361,21 @@ function registerIpc() {
     if (v) v.clipboard = !!wanted; else if (isMain(e)) hostClipboard = !!wanted;
     updateClipboardWatch();
   });
-  o('clipboard-write', (e, text) => {
-    const allowed = isMain(e) ? hostClipboard : viewerOf(e)?.clipboard;
-    if (!allowed || typeof text !== 'string' || text.length > CLIP_MAX) return;
-    lastClip = text;
-    clipboard.writeText(text);
-  });
+  h('clipboard-write', (e, raw) => clipTurn(async () => {
+    const v = viewerOf(e);
+    const payload = validClip(raw);
+    if (!(isMain(e) ? hostClipboard : v?.clipboard) || !payload) return;
+    await clip.write(payload);
+    clipSeq = clip.sequence(); // do not send it straight back
+    if (v) v.clipSeq = clipSeq;
+  }));
+  // Asked for just before a paste. Covers things copied before the session began.
+  h('clipboard-current', (e) => clipTurn(async () => {
+    const v = viewerOf(e);
+    if (!v?.clipboard || v.clipSeq === clip.sequence()) return null;
+    v.clipSeq = clipSeq = clip.sequence();
+    return clip.read();
+  }));
 
   // Files
   h('file-begin', (e, name, size) => files.begin(e.sender.id, name, size));
@@ -360,6 +403,7 @@ else {
     app.setAppUserModelId('app.peerdesk.desktop');
     Menu.setApplicationMenu(null); // so Ctrl+W, Ctrl+R etc. reach the remote PC
     loadSettings();
+    if (settings.reopenHidden) { startHidden = true; settings.reopenHidden = false; saveSettings(); }
     files = new IncomingFiles(process.env.PEERDESK_DOWNLOADS || path.join(app.getPath('downloads'), 'PeerDesk'));
     try { injector = createSystemInjector(); } catch (e) { console.error('Input control unavailable:', e); }
     // Only the main window may capture the screen; viewer windows get full screen and key capture.
@@ -367,6 +411,7 @@ else {
       ? ['display-capture'] : ['fullscreen', 'keyboardLock']).includes(perm);
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(mayUse(wc, perm)));
     session.defaultSession.setPermissionCheckHandler((wc, perm) => mayUse(wc, perm));
+    clip = openClipboard();
     registerIpc();
     createMainWindow();
     tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }));
@@ -380,5 +425,6 @@ else {
     tray.on('click', showMain);
     await applyServer();
     pushState();
+    updates.start();
   });
 }

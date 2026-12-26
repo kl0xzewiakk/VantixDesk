@@ -24,6 +24,17 @@ function render(s) {
     el('button', { class: 'recent-main', onclick: () => connect(r.id) }, el('strong', {}, r.name), el('span', { class: 'muted' }, formatId(r.id))),
     el('button', { class: 'link', 'aria-label': `Forget ${r.name}`, onclick: () => pd.invoke('forget', r.id) }, 'Forget'))));
 
+  const u = s.update;
+  $('#update-banner').hidden = u.status !== 'ready';
+  $('#update-banner span').textContent = `PeerDesk ${u.version} is ready. It installs by itself when nobody is connected and this window is not in use.`;
+  $('#s-update').checked = s.autoUpdate;
+  $('#s-update').disabled = $('#s-update-check').disabled = u.status === 'unavailable';
+  $('#s-update-status').textContent = {
+    unavailable: 'This copy was not installed from a GitHub release, so it can’t update itself.',
+    idle: '', checking: 'Checking…', current: 'You have the newest version.', failed: 'Couldn’t check for updates. Trying again later.',
+    downloading: `Downloading ${u.version}…`, ready: `Version ${u.version} is ready to install.`,
+  }[u.status];
+
   $('#s-incoming').checked = s.allowIncoming;
   $('#s-startup').checked = s.startWithWindows;
   $('#s-run').checked = s.runServer;
@@ -62,6 +73,9 @@ $('#open-settings').addEventListener('click', () => $('#settings').showModal());
 $('#s-name').addEventListener('change', (e) => pd.invoke('settings', { deviceName: e.target.value }));
 $('#s-incoming').addEventListener('change', (e) => pd.invoke('settings', { allowIncoming: e.target.checked }));
 $('#s-startup').addEventListener('change', (e) => pd.invoke('settings', { startWithWindows: e.target.checked }));
+$('#s-update').addEventListener('change', (e) => pd.invoke('settings', { autoUpdate: e.target.checked }));
+$('#s-update-check').addEventListener('click', () => pd.invoke('update-check'));
+$('#update-banner button').addEventListener('click', () => pd.invoke('update-install'));
 $('#s-run').addEventListener('change', (e) => { $('#s-server-error').textContent = ''; pd.invoke('settings', { runServer: e.target.checked }); });
 $('#s-server-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -82,7 +96,7 @@ $('#s-password-clear').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------- incoming sessions
-const PERMS = { control: 'Use mouse and keyboard', clipboard: 'Share copied text', files: 'Send files to this computer', audio: 'Hear this computer' };
+const PERMS = { control: 'Use mouse and keyboard', clipboard: 'Share copied text and images', files: 'Send files to this computer', audio: 'Hear this computer' };
 const cards = new Map();
 let pickFor = null;
 

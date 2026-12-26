@@ -25,6 +25,7 @@
     </div>
   </section>
 
+  <section id="update-banner" class="card row spread" hidden><span></span><button class="primary">Restart now</button></section>
   <div id="sessions"></div>
 
   <div class="columns" id="home">
@@ -59,6 +60,10 @@
     <form id="s-server-form"><label for="s-server">Server address</label>
       <div class="row"><input id="s-server" autocomplete="off" spellcheck="false"><button>Save</button></div></form>
     <p id="s-server-error" class="error" role="alert"></p>
+  </fieldset>
+  <fieldset><legend>Updates</legend>
+    <label class="check"><input type="checkbox" id="s-update"> Update PeerDesk automatically</label>
+    <div class="row spread"><span id="s-update-status" class="muted" role="status"></span><button type="button" id="s-update-check">Check now</button></div>
   </fieldset>
   <p id="version" class="muted"></p>
 </dialog>

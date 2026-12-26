@@ -1,6 +1,6 @@
 'use strict';
 // Shared by the host page and the viewer page.
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 const $ = (sel, root = document) => root.querySelector(sel);
 
 function el(tag, props = {}, ...children) {
@@ -44,6 +44,47 @@ function sendJson(channel, msg) {
 function parseJson(data) {
   if (typeof data !== 'string' || data.length > 2 * 1024 * 1024) return null;
   try { const m = JSON.parse(data); return m && typeof m === 'object' ? m : null; } catch { return null; }
+}
+
+// Clipboard contents, split into parts because one message may only be 256 KB.
+class ClipboardChannel {
+  static PART = 30000;
+  static MAX_PARTS = 1500;
+
+  constructor(channel, { allowed }) {
+    this.ch = channel;
+    this.run = serial((e) => console.error('clipboard', e));
+    channel.onmessage = async (e) => {
+      const m = parseJson(e.data);
+      if (!m) return;
+      if (m.ok) { if (this.waiting?.id === m.ok) this.waiting.done(); return; }
+      if (m.i === 0) this.parts = { id: m.id, n: m.n, list: [] };
+      const p = this.parts;
+      if (!p || p.id !== m.id || m.i !== p.list.length || !(p.n <= ClipboardChannel.MAX_PARTS) || typeof m.d !== 'string') { this.parts = null; return; }
+      p.list.push(m.d);
+      if (p.list.length < p.n) return;
+      this.parts = null;
+      if (!allowed()) return;
+      try { await pd.invoke('clipboard-write', JSON.parse(p.list.join(''))); } catch (err) { console.error('clipboard', err); }
+      sendJson(channel, { ok: m.id });
+    };
+  }
+
+  // Resolves once the other side has it, or after a few seconds at the latest.
+  send(payload) {
+    return this.run(async () => {
+      const s = JSON.stringify(payload);
+      const id = crypto.randomUUID();
+      const n = Math.ceil(s.length / ClipboardChannel.PART);
+      if (n > ClipboardChannel.MAX_PARTS) return;
+      const arrived = new Promise((done) => { this.waiting = { id, done }; });
+      for (let i = 0; i < n; i++) {
+        while (this.ch.readyState === 'open' && this.ch.bufferedAmount > 4e6) await new Promise((r) => setTimeout(r, 20));
+        sendJson(this.ch, { id, i, n, d: s.slice(i * ClipboardChannel.PART, (i + 1) * ClipboardChannel.PART) });
+      }
+      await Promise.race([arrived, new Promise((r) => setTimeout(r, 5000))]);
+    });
+  }
 }
 
 // Two-way file transfer over one ordered data channel.
