@@ -32,6 +32,8 @@ pub struct State {
     pub password_error: Option<bool>, // Some(locked)
     pub blocked: bool,
     pub admin_window: bool,
+    /// The other PC answers, but has sent no picture for a while.
+    pub busy: bool,
     pub cursor: Option<CursorShape>,
     pub cursor_visible: bool,
     pub cursor_changed: bool,
@@ -92,7 +94,7 @@ impl Client {
             address,
             state: Mutex::new(State {
                 phase: Phase::Connecting, name: format_address(address), perms: Perms::default(), displays: vec![], display: String::new(),
-                password_error: None, blocked: false, admin_window: false, cursor: None, cursor_visible: true, cursor_changed: false, chat: vec![], copying: false,
+                password_error: None, blocked: false, admin_window: false, busy: false, cursor: None, cursor_visible: true, cursor_changed: false, chat: vec![], copying: false,
                 quality: Quality::Balanced, audio: false, stats: String::new(),
             }),
             picture: Mutex::new(None),
@@ -102,7 +104,8 @@ impl Client {
         });
         let me = c.clone();
         std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("runtime");
+            crate::net::quick_thread();
+            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).on_thread_start(crate::net::quick_thread).enable_all().build().expect("runtime");
             let end = rt.block_on(me.clone().run(rx));
             let text = match end { Ok(t) => t, Err(e) => { crate::log(&format!("session: {e:#}")); format!("{e:#}") } };
             me.state.lock().unwrap().phase = Phase::Ended(text);
@@ -143,7 +146,7 @@ impl Client {
         let mut resume: Option<String> = None;
         let mut lost_at: Option<Instant> = None;
         let result = loop {
-            let attempt = tokio::time::timeout(Duration::from_secs(if resume.is_some() { 8 } else { 25 }), ep.connect(target, ALPN)).await;
+            let attempt = tokio::time::timeout(Duration::from_secs(if lost_at.is_some() { 12 } else { 25 }), ep.connect(target, ALPN)).await;
             let end = match attempt {
                 Ok(Ok(conn)) => {
                     self.session(&config, &ep, conn, &mut rx, &mut resume, &mut lost_at, &earlier).await
@@ -155,7 +158,7 @@ impl Client {
             };
             match end {
                 End::Finished(why) => break why,
-                End::Lost if resume.is_none() => break "That computer can’t be reached right now.".into(),
+                End::Lost if resume.is_none() && lost_at.is_none() => break "That computer can’t be reached right now.".into(),
                 End::Lost => {
                     let since = *lost_at.get_or_insert_with(Instant::now);
                     if since.elapsed() > crate::host::RESUME_FOR {
@@ -205,7 +208,7 @@ impl Client {
         let (mut tx, mut ctrl) = conn.open_bi().await?;
         let _ = tx.set_priority(10);
         let signature = hex(&me.sign(&caller_statement(&ep.id(), &host)).to_bytes());
-        send_msg(&mut tx, &ToHost::Hello { name: config.name.clone(), identity: hex(me.public().as_bytes()), signature, resume: resume.clone(), level: 1 }).await?;
+        send_msg(&mut tx, &ToHost::Hello { name: config.name.clone(), identity: hex(me.public().as_bytes()), signature, resume: resume.clone(), level: 2 }).await?;
 
         // All reading happens in one task, so no message is ever cut in half.
         let (msgs, mut inbox) = mpsc::unbounded_channel::<ToViewer>();
@@ -226,6 +229,7 @@ impl Client {
         let (keys, key_rx) = mpsc::unbounded_channel::<(u16, bool)>();
         let last_data = Arc::new(Mutex::new(Instant::now()));
         let mut live = false;
+        let mut heard = Instant::now();
         let mut started = Some((key_rx, last_data.clone()));
         let mut tick = tokio::time::interval(Duration::from_millis(500));
         let mut stat = (Instant::now(), 0u64, 0u64);
@@ -233,6 +237,7 @@ impl Client {
             tokio::select! {
                 m = inbox.recv() => {
                     let Some(m) = m else { conn.closed().await; bail!("connection closed") };
+                    heard = Instant::now();
                     match m {
                         ToViewer::Waiting { password } => self.set(|s| s.phase = Phase::Waiting { password }),
                         ToViewer::WrongPassword { locked } => self.set(|s| s.password_error = Some(locked)),
@@ -247,6 +252,7 @@ impl Client {
                                 (s.phase, s.name, s.perms, s.displays, s.display) = (Phase::Live, name, perms, displays, display);
                                 s.password_error = None;
                                 s.admin_window = false;
+                                s.busy = false;
                                 (s.quality, s.audio)
                             };
                             let _ = out.send(ToHost::Quality(quality));
@@ -274,6 +280,13 @@ impl Client {
                         }),
                         ToViewer::Chat(t) => self.set(|s| s.chat.push((false, t.chars().take(4000).collect()))),
                         ToViewer::ClipDone(id) => { let _ = clip_done.send(id); }
+                        ToViewer::Alive => {}
+                        ToViewer::Restarted => {
+                            // Lets us straight in if we are on its list, and asks the person there otherwise.
+                            *resume = None;
+                            lost_at.get_or_insert_with(Instant::now);
+                            bail!("PeerDesk was restarted there");
+                        }
                         ToViewer::Bye(why) => return Ok(why),
                     }
                 }
@@ -298,8 +311,13 @@ impl Client {
                 },
                 _ = tick.tick() => {
                     earlier.store(sync.earlier.load(Relaxed), Relaxed);
-                    if live && last_data.lock().unwrap().elapsed() > Duration::from_secs(10) {
-                        bail!("no data for 10 seconds");
+                    if live {
+                        let picture = last_data.lock().unwrap().elapsed();
+                        if picture.min(heard.elapsed()) > Duration::from_secs(15) { bail!("no data for 15 seconds"); }
+                        // It answers, so it is only busy. Still, start the picture afresh at some point.
+                        if picture > Duration::from_secs(90) { bail!("no picture for 90 seconds"); }
+                        let busy = picture > Duration::from_secs(4);
+                        if busy != self.state.lock().unwrap().busy { self.set(|s| s.busy = busy); }
                     }
                     let dt = stat.0.elapsed().as_secs_f64();
                     if live && dt >= 1.0 {

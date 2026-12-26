@@ -125,6 +125,8 @@ impl Capture {
             )?;
             let device: ID3D11Device = device.context("no graphics device")?;
             let context: ID3D11DeviceContext = context.context("no graphics context")?;
+            // Ahead of games and benchmarks, which would otherwise leave no time for the picture.
+            if let Ok(d) = device.cast::<IDXGIDevice>() { let _ = d.SetGPUThreadPriority(7); }
             // The encoder uses the device from its own threads.
             let _ = context.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
             let dup = output.DuplicateOutput(&device)?;

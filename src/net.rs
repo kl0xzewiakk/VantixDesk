@@ -37,7 +37,7 @@ pub fn parse_address(s: &str) -> Option<u64> {
 pub async fn endpoint(key: SecretKey) -> Result<Endpoint> {
     let transport = QuicTransportConfig::builder()
         .keep_alive_interval(Duration::from_secs(3))
-        .max_idle_timeout(Some(Duration::from_secs(15).try_into()?))
+        .max_idle_timeout(Some(Duration::from_secs(30).try_into()?))
         .stream_receive_window(VarInt::from_u32(16 << 20))
         .receive_window(VarInt::from_u32(48 << 20))
         .send_window(48 << 20)
@@ -147,9 +147,19 @@ pub enum ToViewer {
     Blocked(bool),
     /// An administrator window is in front, which ignores remote input. Only for level 1 and up.
     AdminWindow(bool),
+    /// Once a second, independent of the picture. Only for level 2 and up.
+    Alive,
+    /// PeerDesk was restarted here and doesn't know the session any more: ask anew. Only for level 2 and up.
+    Restarted,
     Chat(String),
     ClipDone(u64),
     Bye(String),
+}
+
+/// The network has to be answered even while a game or benchmark takes the whole processor.
+pub fn quick_thread() {
+    use windows::Win32::System::Threading::*;
+    unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); }
 }
 
 // First byte of every one-way stream.

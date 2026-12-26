@@ -28,7 +28,9 @@ From a terminal: `& "$env:LOCALAPPDATA\Programs\PeerDesk\peerdesk.exe" connect 1
 | Files | Drop them on the picture, or press **Send file**. Zip folders first |
 | Also | Several screens, sound, chat, access password for your own PCs, start with Windows |
 
-If the connection drops, the session window reconnects by itself for up to 10 minutes, without asking again.
+If the connection drops, the session window reconnects by itself for up to an hour, without asking again. While the other computer is overloaded, for example by a benchmark, the picture may pause but the session stays.
+
+To let a computer in without accepting every time, tick **Always accept this computer** when it connects. It gets the permissions ticked at that moment. The list is in Settings. Turn on "Start with Windows" there too, if it should work after a restart.
 
 Your address stays the same when you close and reopen PeerDesk. Computers you connected to are listed under Recent; one click calls them again.
 
@@ -48,6 +50,7 @@ The access password also only allows watching. For your own PCs, turn on mouse a
 - An address is derived from the computer's cryptographic key and is checked on connecting, so another computer can't simply claim it. With 10 digits, finding a second key for one address takes enormous computing effort, but is not impossible.
 - PeerDesk uses the public servers run by n0, the makers of iroh, to find computers and help them connect. These see IP addresses and public keys. When no direct connection is possible they pass on the data, which they can't read. They come without a service guarantee.
 - A green bar is shown on the controlled computer for the whole session, with a Disconnect button.
+- Computers on the "always accept" list are recognised by their cryptographic key, not by name. Whoever uses such a computer can connect at any time, so keep the list short.
 - Five wrong access passwords block that caller for 10 minutes.
 - This project has had no independent security audit.
 

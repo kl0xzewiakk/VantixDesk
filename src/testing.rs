@@ -10,6 +10,9 @@ use std::io::BufRead;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
+/// Stands for a graphics card that is completely taken: no pictures, no signs of life from there.
+pub static STALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn lines(mut f: impl FnMut(&str, &str) + Send + 'static) {
     std::thread::spawn(move || {
         for l in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -41,7 +44,7 @@ pub fn viewer(c: Arc<Client>, ctx: eframe::egui::Context) {
             let transfers: Vec<_> = c.transfers.list.lock().unwrap().iter().map(|t| json!([t.name, format!("{:?}", t.state), t.incoming])).collect();
             println!("{}", json!({
                 "phase": format!("{:?}", s.phase), "name": s.name, "stats": s.stats, "displays": s.displays, "display": s.display,
-                "control": s.perms.control, "chat": s.chat, "clip": clip_state(), "transfers": transfers, "wrong": s.password_error, "blocked": s.blocked, "admin": s.admin_window, "cursor": s.cursor.is_some(),
+                "control": s.perms.control, "chat": s.chat, "clip": clip_state(), "transfers": transfers, "wrong": s.password_error, "blocked": s.blocked, "admin": s.admin_window, "busy": s.busy, "cursor": s.cursor.is_some(),
                 "frames": c.counters.frames.load(Relaxed), "sound": c.counters.sound.load(Relaxed), "reconnects": c.counters.reconnects.load(Relaxed),
                 "memory": memory(), "catching": crate::input::CATCH_KEYS.load(Relaxed), "focused": ctx.input(|i| i.viewport().focused), "box": ctx.memory(|m| m.focused().is_some()),
             }));
@@ -59,6 +62,8 @@ pub fn host(h: Arc<Host>, ctx: eframe::egui::Context) {
             "control" => for s in sessions { let mut p = s.inner.lock().unwrap().perms; p.control = rest == "1"; s.set_perms(p); },
             "clipboard" => for s in sessions { let mut p = s.inner.lock().unwrap().perms; p.clipboard = rest == "1"; s.set_perms(p); },
             "chat" => for s in sessions { s.chat(rest.into()); },
+            "trust" => for s in sessions { let p = s.inner.lock().unwrap().perms; h.trust(&s, (rest == "1").then_some(p)); },
+            "stall" => STALL.store(rest == "1", Relaxed),
             "end" => h.end_all(),
             "copy" | "copyfile" | "copyimage" => copy(cmd, rest),
             "shot" => shot(&ctx, rest),

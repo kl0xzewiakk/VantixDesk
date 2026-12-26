@@ -160,13 +160,13 @@ impl Window {
     }
 
     fn live(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, reconnecting: bool) {
-        let (perms, blocked, admin, copying, news) = {
+        let (perms, blocked, admin, busy, copying, news) = {
             let mut s = self.client.state.lock().unwrap();
             if std::mem::take(&mut s.cursor_changed) && let Some(c) = &s.cursor {
                 let image = egui::ColorImage::from_rgba_unmultiplied([c.width as usize, c.height as usize], &c.rgba);
                 self.cursor = Some((ctx.load_texture("pointer", image, egui::TextureOptions::LINEAR), vec2(c.width as f32, c.height as f32), vec2(c.hot_x as f32, c.hot_y as f32)));
             }
-            (s.perms, s.blocked, s.admin_window, s.copying, (s.chat.iter().filter(|c| !c.0).count(), self.client.transfers.list.lock().unwrap().len()))
+            (s.perms, s.blocked, s.admin_window, s.busy, s.copying, (s.chat.iter().filter(|c| !c.0).count(), self.client.transfers.list.lock().unwrap().len()))
         };
         if news.0 > self.seen.0 || news.1 > self.seen.1 { self.side = true; }
         self.seen = news;
@@ -252,6 +252,7 @@ impl Window {
 
         let note = if reconnecting { Some("Connection interrupted. Reconnecting…") }
             else if blocked { Some("Windows is not showing its screen right now (a security prompt or the lock screen).") }
+            else if busy { Some("The other PC is very busy. Still connected; the picture comes back as soon as it can.") }
             else if admin && perms.control { Some("An administrator window, such as Task Manager, is in front there, so Windows blocks your mouse and keyboard.\nAsk them to close it, or to press \"Allow administrator windows\" in PeerDesk.") }
             else if copying { Some("Copying to the other PC…") } else { None };
         if let Some(n) = note {

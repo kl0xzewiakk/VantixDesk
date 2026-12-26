@@ -229,11 +229,11 @@ fn survives_lost_connections() {
     println!("     viewer without network for 20 s");
     let before = v.state()["frames"].as_u64().unwrap();
     v.freeze(Duration::from_secs(20));
-    v.until("viewer comes back", 25, |s| s["phase"] == "Live" && s["reconnects"] == 2 && s["frames"].as_u64() > Some(before + 3));
+    v.until("viewer comes back", 25, |s| s["phase"] == "Live" && s["frames"].as_u64() > Some(before + 3));
     println!("     host without network for 20 s");
     h.freeze(Duration::from_secs(20));
     let before = v.state()["frames"].as_u64().unwrap();
-    v.until("host comes back", 25, |s| s["phase"] == "Live" && s["reconnects"] == 3);
+    v.until("host comes back", 25, |s| s["phase"] == "Live" && s["frames"].as_u64() > Some(before + 3));
     let s = h.state();
     assert_eq!(s["sessions"].as_array().unwrap().len(), 1);
     assert_eq!(s["sessions"][0]["phase"], "Active");
@@ -243,6 +243,58 @@ fn survives_lost_connections() {
     v.until("picture runs again", 10, |s| s["frames"].as_u64() > Some(before + 3));
     v.tell("close"); // the window's X, while it is not visible
     h.until("viewer leaves", 10, |s| s["sessions"] == json!([]) && s["bar"] == false);
+}
+
+/// A benchmark can keep the graphics card from us for a long time. That must not end anything.
+#[test]
+fn stays_connected_while_the_host_is_overloaded() {
+    let (mut h, mut v) = pair();
+    h.tell("stall 1");
+    v.until("viewer says it is busy", 12, |s| s["busy"] == true);
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(22) {
+        let s = v.state();
+        assert!(s["phase"] == "Live" && s["reconnects"] == 0, "dropped after {:?}\n{s}\n{}", t.elapsed(), v.log());
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    v.tell("key 30 1");
+    pressed(&mut h, "key 30 8");
+    let before = v.state()["frames"].as_u64().unwrap();
+    h.tell("stall 0");
+    v.until("picture is back", 10, |s| s["busy"] == false && s["frames"].as_u64() > Some(before + 3));
+    assert_eq!(v.state()["reconnects"], 0);
+}
+
+#[test]
+fn always_accepted_computers() {
+    let (mut h, mut v) = pair();
+    let address = h.state()["address"].to_string();
+    h.tell("trust 1");
+    h.state();
+    v.tell("quit");
+    h.until("left", 10, |s| s["sessions"] == json!([]));
+    v.reopen(&["connect", &address]);
+    v.until("let in without asking", 60, |s| s["phase"] == "Live" && s["control"] == true);
+    assert_eq!(h.state()["bar"], true, "the bar shows it all the same");
+
+    let mut stranger = App::start(&["connect", &address]);
+    h.until("someone else still has to ask", 60, |s| s["sessions"][1]["phase"] == "Asking");
+    assert_eq!(stranger.state()["frames"], 0);
+    h.tell("decline");
+    stranger.until("declined", 10, |s| s["phase"].as_str().unwrap().contains("declined"));
+
+    // The PC crashed or restarted: the session window gets back in by itself.
+    h.reopen(&["--hidden"]);
+    let before = v.state()["frames"].as_u64().unwrap();
+    v.until("back after a restart there", 90, |s| s["phase"] == "Live" && s["frames"].as_u64() > Some(before + 3));
+    h.until("connected again", 5, |s| s["sessions"][0]["phase"] == "Active");
+
+    // But not when somebody there ended it, and not once it is off the list.
+    h.tell("trust 0");
+    h.tell("end");
+    v.until("ended", 10, |s| s["phase"].as_str().unwrap().starts_with("Ended"));
+    v.reopen(&["connect", &address]);
+    h.until("has to ask again", 60, |s| s["sessions"][0]["phase"] == "Asking");
 }
 
 #[test]

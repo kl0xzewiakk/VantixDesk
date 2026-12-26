@@ -18,6 +18,17 @@ pub struct Config {
     pub auto_update: bool,
     /// Someone who came in with the password may use mouse and keyboard, too.
     pub password_control: bool,
+    /// Computers that may connect without someone accepting here.
+    pub trusted: Vec<Trusted>,
+}
+
+/// Recognised by its key, which can't be faked, not by its name or address.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Trusted {
+    pub identity: String,
+    pub address: u64,
+    pub name: String,
+    pub perms: crate::net::Perms,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -36,6 +47,7 @@ impl Default for Config {
             password: None,
             auto_update: true,
             password_control: false,
+            trusted: vec![],
         }
     }
 }

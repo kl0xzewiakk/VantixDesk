@@ -23,7 +23,7 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         viewport: egui::ViewportBuilder::default().with_title("PeerDesk").with_inner_size([860.0, 640.0]).with_min_inner_size([660.0, 480.0]).with_icon(ui::icon()).with_visible(!hidden).with_active(!hidden),
         ..Default::default()
     };
-    let rt = tokio::runtime::Runtime::new()?;
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().on_thread_start(crate::net::quick_thread).build()?;
     let handle = rt.handle().clone();
     let r = eframe::run_native("PeerDesk", options, Box::new(move |cc| {
         ui::set_up(&cc.egui_ctx);
@@ -56,7 +56,7 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         if update::available() { handle.spawn(updates.clone().run(host.clone())); }
         #[cfg(feature = "testing")]
         crate::testing::host(host.clone(), cc.egui_ctx.clone());
-        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::enabled(), focused: false, first: true }))
+        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), always: Default::default(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::enabled(), focused: false, first: true }))
     }));
     rt.shutdown_timeout(Duration::from_secs(1));
     r.map_err(|e| anyhow::anyhow!("the window could not be opened: {e}"))
@@ -107,6 +107,7 @@ struct Home {
     children: Vec<Child>,
     drafts: HashMap<u64, String>,
     asking: HashMap<u64, Perms>,
+    always: std::collections::HashSet<u64>,
     password: String,
     note: String,
     name: Option<String>,
@@ -192,6 +193,7 @@ impl eframe::App for Home {
                         }));
                     }
                     let sessions = self.host.sessions.lock().unwrap().clone();
+                    self.always.retain(|id| sessions.iter().any(|s| s.id == *id));
                     self.asking.retain(|id, _| sessions.iter().any(|s| s.id == *id));
                     self.drafts.retain(|id, _| sessions.iter().any(|s| s.id == *id));
                     for s in &sessions { ui.push_id(s.id, |ui| self.session(ui, s)); }
@@ -237,8 +239,17 @@ impl Home {
                 ui.label(bold(format_address(s.address), 24.0));
                 ui.label("They can only watch, unless you allow the mouse and keyboard here. You can change this at any time.");
                 perm_boxes(ui, self.asking.entry(s.id).or_insert(Perms::WATCH));
+                let mut always = self.always.contains(&s.id);
+                if ui.checkbox(&mut always, "Always accept this computer, without asking").changed() {
+                    if always { self.always.insert(s.id); } else { self.always.remove(&s.id); }
+                }
+                if always { ui.label(muted("It can then connect at any time with what is ticked above, also when nobody is here. Only for people you fully trust.")); }
                 ui.horizontal(|ui| {
-                    if ui::primary(ui, "Accept").clicked() { s.decide(Some(self.asking[&s.id])); }
+                    if ui::primary(ui, "Accept").clicked() {
+                        let perms = self.asking[&s.id];
+                        if self.always.contains(&s.id) { self.host.trust(s, Some(perms)); }
+                        s.decide(Some(perms));
+                    }
                     if ui.button("Decline").clicked() { s.decide(None); }
                 });
                 return;
@@ -247,7 +258,14 @@ impl Home {
                 ui.label(bold(if phase == Phase::Active { format!("{} is connected", s.name) } else { format!("{} lost the connection and may come back", s.name) }, 18.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if ui::danger_button(ui, "Disconnect").clicked() { end("The other side ended the session."); });
             });
-            if perm_boxes(ui, &mut perms) { s.set_perms(perms); }
+            let mut always = self.host.trusts(s);
+            if perm_boxes(ui, &mut perms) {
+                s.set_perms(perms);
+                if always { self.host.trust(s, Some(perms)); }
+            }
+            if ui.checkbox(&mut always, "Always accept this computer, without asking").on_hover_text("With the same permissions as now. You can change it here or in Settings.").changed() {
+                self.host.trust(s, always.then_some(perms));
+            }
             if perms.control && !crate::admin::is_admin() && crate::admin::available() {
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Allow administrator windows").clicked() {
@@ -296,7 +314,7 @@ impl Home {
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if ui::primary(ui, "Connect").clicked() || enter { let a = parse_address(&self.to); self.connect(a); }
                 if !self.error.is_empty() { ui.label(RichText::new(&self.error).color(ui::danger(ui))); }
-                else { ui.label(muted("They have to accept, unless you know their access password.")); }
+                else { ui.label(muted("They have to accept, unless they chose to always accept this computer or you know their access password.")); }
             });
         });
         // A session window may have added one since.
@@ -332,6 +350,22 @@ impl Home {
             });
             changed |= ui.checkbox(&mut c.allow_incoming, "Let others ask to connect to this computer").changed();
             if ui.checkbox(&mut self.startup, "Start with Windows, in the background").changed() && let Err(e) = crate::startup::set(self.startup) { self.note = format!("{e:#}"); self.startup = crate::startup::enabled(); }
+        });
+        ui::card(ui, false, |ui| {
+            ui.label(bold("Accepted automatically", 15.0));
+            if c.trusted.is_empty() {
+                ui.label(muted("None. When someone connects, tick “Always accept this computer” to let them in without asking next time."));
+            } else {
+                ui.label(muted("These computers can connect at any time without someone accepting here."));
+                let mut remove = None;
+                for (i, t) in c.trusted.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{}    {}    {}", t.name, format_address(t.address), if t.perms.control { "mouse and keyboard" } else { "watching only" }));
+                        if ui.small_button("Remove").clicked() { remove = Some(i); }
+                    });
+                }
+                if let Some(i) = remove { c.trusted.remove(i); changed = true; }
+            }
         });
         ui::card(ui, false, |ui| {
             ui.label(bold("Access password", 15.0));

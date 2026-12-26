@@ -1,6 +1,6 @@
 //! The controlled side: who may connect, and what they get.
 use crate::capture::{Capture, Display, Grab, displays};
-use crate::config::{Config, hex, unhex};
+use crate::config::{Config, Trusted, hex, unhex};
 use crate::files::Transfers;
 use crate::input::{Injector, Rect};
 use crate::net::*;
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 
 /// How long an interrupted session can come back without being accepted again.
-pub const RESUME_FOR: Duration = Duration::from_secs(600);
+pub const RESUME_FOR: Duration = Duration::from_secs(3600);
 const MAX_ASKING: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -60,6 +60,8 @@ pub struct Host {
     pub status: Mutex<Status>,
     pub endpoint: OnceLock<Endpoint>,
     failures: Mutex<Vec<(u64, Instant)>>,
+    /// Sessions somebody ended here, which must not come back by themselves.
+    ended: Mutex<VecDeque<String>>,
     pub wake: Box<dyn Fn() + Send + Sync>,
     pub show: Box<dyn Fn() + Send + Sync>,
     pub attention: AtomicBool,
@@ -97,6 +99,7 @@ impl Host {
             status: Mutex::new(Status::Starting),
             endpoint: OnceLock::new(),
             failures: Mutex::default(),
+            ended: Mutex::default(),
             wake: Box::new(wake),
             show: Box::new(show),
             attention: AtomicBool::new(false),
@@ -111,12 +114,37 @@ impl Host {
     fn changed(&self) {
         let names: Vec<String> = self.sessions.lock().unwrap().iter()
             .filter(|s| s.inner.lock().unwrap().phase == Phase::Active).map(|s| s.name.clone()).collect();
+        // Keep up while something else takes the whole processor.
+        unsafe {
+            use windows::Win32::System::Threading::*;
+            let _ = SetPriorityClass(GetCurrentProcess(), if names.is_empty() { NORMAL_PRIORITY_CLASS } else { ABOVE_NORMAL_PRIORITY_CLASS });
+        }
         overlay::set(match names.as_slice() {
             [] => None,
             [one] => Some(format!("{one} is connected to this PC")),
             many => Some(format!("{} people are connected to this PC", many.len())),
         });
         (self.wake)();
+    }
+
+    fn trusted(&self, identity: &EndpointId) -> Option<Perms> {
+        let id = hex(identity.as_bytes());
+        self.config.lock().unwrap().trusted.iter().find(|t| t.identity == id).map(|t| t.perms)
+    }
+    pub fn trusts(&self, s: &Session) -> bool {
+        self.trusted(&s.identity).is_some()
+    }
+    /// Lets this computer in without asking from now on, with these permissions, or not any more.
+    pub fn trust(&self, s: &Session, perms: Option<Perms>) {
+        let identity = hex(s.identity.as_bytes());
+        let mut c = self.config.lock().unwrap();
+        c.trusted.retain(|t| t.identity != identity);
+        if let Some(perms) = perms {
+            c.trusted.push(Trusted { identity, address: s.address, name: s.name.clone(), perms });
+        }
+        if let Err(e) = c.save() {
+            crate::log(&format!("settings can't be saved: {e:#}"));
+        }
     }
 
     pub fn end(&self, id: u64, reason: &str) {
@@ -126,6 +154,11 @@ impl Host {
         };
         if let Some(s) = found {
             crate::log(&format!("session ended here: {reason}"));
+            {
+                let mut e = self.ended.lock().unwrap();
+                e.push_back(s.resume.clone());
+                if e.len() > 200 { e.pop_front(); }
+            }
             s.decide(None);
             s.send(ToViewer::Bye(reason.into()));
             let conn = s.inner.lock().unwrap().conn.take();
@@ -241,6 +274,13 @@ impl Host {
             let inbox = reader(rx);
             return match known {
                 Some(s) => self.session(s, conn, tx, inbox, level).await,
+                None if level >= 2 && !self.ended.lock().unwrap().contains(&token) => {
+                    let _ = send_msg(&mut tx, &ToViewer::Restarted).await;
+                    let _ = tx.finish();
+                    let _ = tokio::time::timeout(Duration::from_secs(3), tx.stopped()).await;
+                    conn.close(VarInt::from_u32(3), b"ask anew");
+                    Ok(())
+                }
                 None => refuse(conn, tx, "The session has ended.").await,
             };
         }
@@ -277,13 +317,21 @@ impl Host {
             return refuse(conn, tx, "That computer is busy with another request. Try again in a minute.").await;
         }
         let has_password = self.config.lock().unwrap().password.is_some();
-        let sent = send_msg(&mut tx, &ToViewer::Waiting { password: has_password }).await;
-        (self.show)();
-        self.changed();
+        let trusted = self.trusted(&identity);
+        let sent = if trusted.is_some() {
+            crate::log("a computer on the list was accepted automatically");
+            Ok(())
+        } else {
+            let r = send_msg(&mut tx, &ToViewer::Waiting { password: has_password }).await;
+            (self.show)();
+            self.changed();
+            r
+        };
 
         let mut rx = reader(rx);
         let answer = async {
             sent?;
+            if trusted.is_some() { return Ok(trusted) }
             let deadline = tokio::time::sleep(Duration::from_secs(120));
             tokio::pin!(deadline);
             loop {
@@ -424,12 +472,17 @@ impl Host {
         let mut injector = Injector::default();
         let mut tick = tokio::time::interval(Duration::from_millis(200));
         let mut admin_window = false;
+        let mut beat = Instant::now();
         let result: Result<()> = async {
             loop {
                 let m = tokio::select! {
                     m = rx.recv() => m.ok_or_else(|| anyhow!("connection closed"))?,
                     _ = tick.tick() => {
                         if !s.perms().control { injector.release_all(); }
+                        if level >= 2 && beat.elapsed() >= Duration::from_secs(1) {
+                            beat = Instant::now();
+                            let _ = out.send(ToViewer::Alive);
+                        }
                         let now = s.perms().control && crate::admin::blocks_input();
                         if now != admin_window {
                             admin_window = now;
@@ -642,6 +695,8 @@ fn picture_loop(v: &Video, frames: &mpsc::Sender<Vec<u8>>, out: &mpsc::Unbounded
         if v.stop.load(Relaxed) || frames.is_closed() {
             return Ok(());
         }
+        #[cfg(feature = "testing")]
+        while crate::testing::STALL.load(Relaxed) && !v.stop.load(Relaxed) { std::thread::sleep(Duration::from_millis(50)); }
         if let Some(w) = &*v.display.lock().unwrap() && *w != cap.display.id && known.0.iter().any(|d| d.id == *w) {
             return Ok(()); // switch screens: open again
         }
