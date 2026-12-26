@@ -18,7 +18,7 @@ static QUIT: AtomicBool = AtomicBool::new(false);
 
 pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("PeerDesk").with_inner_size([860.0, 640.0]).with_min_inner_size([660.0, 480.0]).with_icon(ui::icon()).with_visible(!hidden),
+        viewport: egui::ViewportBuilder::default().with_title("PeerDesk").with_inner_size([860.0, 640.0]).with_min_inner_size([660.0, 480.0]).with_icon(ui::icon()).with_visible(!hidden).with_active(!hidden),
         ..Default::default()
     };
     let rt = tokio::runtime::Runtime::new()?;
@@ -27,8 +27,7 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         ui::set_up(&cc.egui_ctx);
         let (a, b) = (cc.egui_ctx.clone(), cc.egui_ctx.clone());
         let show = move || {
-            #[cfg(feature = "testing")]
-            if std::env::var_os("PEERDESK_NO_HOOK").is_some() { return }
+            if crate::quiet() { return }
             SHOW.store(true, SeqCst); b.request_repaint(); };
         let host = Host::new(Config::load(), move || a.request_repaint(), show.clone());
         let h = host.clone();
@@ -40,7 +39,8 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         let (open, stop, quit) = (MenuItem::new("Open PeerDesk", true, None), MenuItem::new("Disconnect everyone", true, None), MenuItem::new("Quit", true, None));
         menu.append_items(&[&open, &stop, &quit])?;
         let (px, n) = ui::icon_pixels(32);
-        let tray = TrayIconBuilder::new().with_tooltip("PeerDesk").with_menu(Box::new(menu)).with_menu_on_left_click(false).with_icon(tray_icon::Icon::from_rgba(px, n, n)?).build()?;
+        let tray = TrayIconBuilder::new().with_tooltip("PeerDesk").with_menu(Box::new(menu)).with_menu_on_left_click(false).with_icon(tray_icon::Icon::from_rgba(px, n, n)?);
+        let tray = if crate::quiet() { None } else { Some(tray.build()?) };
         let (h, s, ctx) = (host.clone(), show.clone(), cc.egui_ctx.clone());
         let (open, stop, quit) = (open.id().clone(), stop.id().clone(), quit.id().clone());
         MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
@@ -54,7 +54,7 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         if update::available() { handle.spawn(updates.clone().run(host.clone())); }
         #[cfg(feature = "testing")]
         crate::testing::host(host.clone(), cc.egui_ctx.clone());
-        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::enabled(), focused: false }))
+        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::enabled(), focused: false, first: true }))
     }));
     rt.shutdown_timeout(Duration::from_secs(1));
     r.map_err(|e| anyhow::anyhow!("the window could not be opened: {e}"))
@@ -98,7 +98,7 @@ enum Page { Home, Settings }
 struct Home {
     host: Arc<Host>,
     updates: Arc<Updates>,
-    _tray: tray_icon::TrayIcon,
+    _tray: Option<tray_icon::TrayIcon>,
     to: String,
     error: String,
     page: Page,
@@ -113,6 +113,7 @@ struct Home {
     visible: bool,
     startup: bool,
     focused: bool,
+    first: bool,
 }
 
 impl eframe::App for Home {
@@ -136,6 +137,7 @@ impl eframe::App for Home {
             }
         }
         if QUIT.load(SeqCst) {
+            crate::log("quitting");
             // Leave at once: closing a hidden window politely can wait for ever.
             self.host.end_all();
             std::thread::sleep(Duration::from_millis(400));
@@ -149,6 +151,8 @@ impl eframe::App for Home {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        // The window library shows every window after its first picture, even one that should start hidden.
+        if std::mem::take(&mut self.first) && !self.visible { ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false)); }
         egui::Panel::top("head").show_separator_line(false).show(ui, |ui| {
             ui.add_space(10.0);
             ui.horizontal(|ui| {

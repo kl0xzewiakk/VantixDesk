@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub fn run(address: u64) -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("PeerDesk").with_inner_size([1280.0, 800.0]).with_min_inner_size([760.0, 460.0]).with_icon(ui::icon()).with_drag_and_drop(true),
+        viewport: egui::ViewportBuilder::default().with_title("PeerDesk").with_inner_size([1280.0, 800.0]).with_min_inner_size([760.0, 460.0]).with_icon(ui::icon()).with_drag_and_drop(true).with_visible(!crate::quiet()),
         ..Default::default()
     };
     eframe::run_native("PeerDesk session", options, Box::new(move |cc| {
@@ -29,7 +29,7 @@ pub fn run(address: u64) -> anyhow::Result<()> {
         crate::testing::viewer(client.clone(), cc.egui_ctx.clone());
         let gl = cc.gl.clone().ok_or("no OpenGL")?;
         let screen = Screen::new(&gl).map_err(|e| e.to_string())?;
-        Ok(Box::new(Window { client, screen: Arc::new(Mutex::new(screen)), cursor: None, focus: true, side: false, full: false, bar_until: 0.0, actual: false, draft: String::new(), password: String::new(), seen: (0, 0), pressed: vec![], title: String::new() }))
+        Ok(Box::new(Window { client, screen: Arc::new(Mutex::new(screen)), cursor: None, focus: true, side: false, full: false, bar_until: 0.0, actual: false, draft: String::new(), password: String::new(), seen: (0, 0), pressed: vec![], title: String::new(), first: true }))
     })).map_err(|e| anyhow::anyhow!("the window could not be opened: {e}"))
 }
 
@@ -48,22 +48,14 @@ struct Window {
     seen: (usize, usize),
     pressed: Vec<u8>,
     title: String,
+    first: bool,
 }
 
 impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if std::mem::take(&mut self.first) && crate::quiet() { ctx.send_viewport_cmd(ViewportCommand::Visible(false)); }
         let phase = self.client.state.lock().unwrap().phase.clone();
-        if ctx.input(|i| i.viewport().close_requested()) {
-            CATCH_KEYS.store(false, Relaxed);
-            crate::log("session window closed");
-            let _ = self.client.commands.send(Command::Quit);
-            let until = std::time::Instant::now() + Duration::from_millis(600);
-            while !self.client.done() && std::time::Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            return;
-        }
         let name = self.client.state.lock().unwrap().name.clone();
         if name != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(format!("{name} – PeerDesk")));
@@ -79,6 +71,18 @@ impl eframe::App for Window {
                 if self.full { self.set_full(&ctx, false); }
                 egui::CentralPanel::default().show(ui, |ui| self.message(ui, &ctx, other));
             }
+        }
+    }
+
+    /// Also called when the window is closed while minimized, unlike ui.
+    fn on_exit(&mut self, _: Option<&glow::Context>) {
+        CATCH_KEYS.store(false, Relaxed);
+        crate::log("session window closed");
+        // Tell the other PC, or it would keep the session open for a while.
+        let _ = self.client.commands.send(Command::Quit);
+        let until = std::time::Instant::now() + Duration::from_millis(1500);
+        while !self.client.done() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }
@@ -154,8 +158,20 @@ impl Window {
             ctx.request_repaint_after(Duration::from_millis(700));
         }
         let mut in_bar = false;
-        if !self.full || time < self.bar_until || self.side {
+        if !self.full {
             egui::Panel::top("bar").show(ui, |ui| in_bar = self.toolbar(ui, ctx, perms));
+        } else if time < self.bar_until {
+            // Floats, so the picture underneath neither moves nor shrinks.
+            let width = ctx.input(|i| i.content_rect().width());
+            egui::Area::new(egui::Id::unique("floating bar")).order(egui::Order::Foreground).fixed_pos(pos2(0.0, 0.0)).show(ctx, |ui| {
+                egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+                    ui.set_width(width - 16.0);
+                    in_bar = self.toolbar(ui, ctx, perms);
+                });
+            });
+            // An open menu keeps the bar.
+            if in_bar { self.bar_until = time + 0.6; }
+            ctx.request_repaint_after(Duration::from_millis(200));
         }
         if self.side {
             egui::Panel::right("side").resizable(false).exact_size(300.0).show(ui, |ui| self.side_panel(ui));

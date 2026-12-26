@@ -17,6 +17,7 @@ fn lines(mut f: impl FnMut(&str, &str) + Send + 'static) {
             let (cmd, rest) = l.split_once(' ').unwrap_or((l, ""));
             f(cmd, rest);
         }
+        crate::log("end of test input");
         std::process::exit(0); // the test is gone
     });
 }
@@ -31,6 +32,8 @@ pub fn viewer(c: Arc<Client>, ctx: eframe::egui::Context) {
         "approve" => { let ids: Vec<u64> = c.transfers.list.lock().unwrap().iter().map(|t| t.id).collect(); for i in ids { c.transfers.answer(i, true); } }
         "copy" | "copyfile" | "copyimage" => copy(cmd, rest),
         "shot" => shot(&ctx, rest),
+        "close" => ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close),
+        "full" => { crate::input::TOGGLE_FULLSCREEN.store(true, Relaxed); ctx.request_repaint(); }
         "minimize" => ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(true)),
         "front" => ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Focus),
         "state" => {

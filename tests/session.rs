@@ -105,7 +105,6 @@ fn pair() -> (App, App) {
     assert_eq!(s["bar"], false);
     assert!(s["sessions"][0]["address"].to_string().len() == 10);
     assert_eq!(v.state()["frames"], 0, "nothing is shown before they accept");
-    v.tell("minimize");
     h.tell("accept");
     v.until("connected", 20, |s| s["phase"] == "Live");
     v.until("picture", 15, |s| s["frames"].as_u64() > Some(3));
@@ -116,12 +115,13 @@ fn input(v: Value) -> String {
     format!("say {}", json!({ "Input": v }))
 }
 /// Collects what the host would have pressed until `last` shows up.
+#[track_caller]
 fn pressed(h: &mut App, last: &str) -> Vec<String> {
     let (mut all, t) = (vec![], Instant::now());
     loop {
         all.extend(h.state()["input"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()));
         if all.iter().any(|x| x == last) { return all }
-        assert!(t.elapsed() < Duration::from_secs(10), "{last} never arrived: {all:?}");
+        assert!(t.elapsed() < Duration::from_secs(10), "{last} never arrived: {all:?}\n{}\n{}", h.state(), h.log());
         std::thread::sleep(Duration::from_millis(30));
     }
 }
@@ -241,7 +241,7 @@ fn survives_lost_connections() {
     pressed(&mut h, "key 30 8");
     println!("ok   keyboard works after reconnecting");
     v.until("picture runs again", 10, |s| s["frames"].as_u64() > Some(before + 3));
-    v.tell("quit");
+    v.tell("close"); // the window's X, while it is not visible
     h.until("viewer leaves", 10, |s| s["sessions"] == json!([]) && s["bar"] == false);
 }
 
@@ -319,7 +319,6 @@ fn address_and_recent_survive_a_restart() {
 fn soak() {
     let Some(minutes) = std::env::var("PEERDESK_SOAK").ok().and_then(|m| m.parse::<u64>().ok()) else { return };
     let (mut h, mut v) = pair();
-    v.tell("minimize");
     std::thread::sleep(Duration::from_secs(30));
     let (m0, n0) = (h.state()["memory"].as_u64().unwrap(), v.state()["memory"].as_u64().unwrap());
     let t = Instant::now();
@@ -330,7 +329,7 @@ fn soak() {
         v.tell(format!("copy {}", json!(format!("copy number {i}"))));
         std::thread::sleep(Duration::from_secs(5));
         let s = v.state();
-        assert!(s["phase"] == "Live" && s["reconnects"] == 0, "dropped after {:?}\n{s}\n{}", t.elapsed(), v.log());
+        assert!(s["phase"] == "Live" && s["reconnects"] == 0, "dropped after {:?}\n{s}\nviewer: {}\nhost: {}", t.elapsed(), v.log(), h.log());
         assert_eq!(h.state()["clip"]["text"], format!("copy number {i}"));
         if i % 12 == 0 { println!("{:.0} min: {} | memory {} + {} MB", t.elapsed().as_secs_f32() / 60.0, s["stats"], h.state()["memory"], s["memory"]); }
     }

@@ -32,6 +32,11 @@ use windows::core::{HSTRING, w};
 
 pub use config::log;
 
+/// Automatic tests keep their windows out of sight, so nobody closes them by accident.
+pub fn quiet() -> bool {
+    cfg!(feature = "testing") && std::env::var_os("PEERDESK_NO_HOOK").is_some()
+}
+
 pub fn open_downloads() {
     let dir = config::downloads();
     let _ = std::fs::create_dir_all(&dir);

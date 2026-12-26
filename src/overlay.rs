@@ -73,7 +73,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
-                if (lp.0 & 0xffff) as i16 as i32 > W - BUTTON && let Some(f) = ON_STOP.get() { crate::log("Disconnect clicked on the bar"); f(); }
+                if (lp.0 & 0xffff) as i16 as i32 > W - BUTTON && !crate::quiet() && let Some(f) = ON_STOP.get() { crate::log("Disconnect clicked on the bar"); f(); }
                 LRESULT(0)
             }
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
