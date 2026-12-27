@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontF
 use std::sync::Arc;
 
 pub fn accent(ui: &Ui) -> Color32 {
-    if ui.visuals().dark_mode { Color32::from_rgb(47, 158, 147) } else { Color32::from_rgb(15, 118, 110) }
+    if ui.visuals().dark_mode { Color32::from_rgb(124, 92, 240) } else { Color32::from_rgb(109, 63, 224) }
 }
 pub fn danger(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode { Color32::from_rgb(240, 138, 128) } else { Color32::from_rgb(179, 38, 30) }
@@ -29,15 +29,15 @@ pub fn set_up(ctx: &egui::Context) {
             let dark = theme == Theme::Dark;
             let v = &mut s.visuals;
             let (bg, card, line, text) = if dark {
-                (Color32::from_rgb(18, 22, 26), Color32::from_rgb(27, 33, 38), Color32::from_rgb(58, 69, 79), Color32::from_rgb(230, 236, 236))
+                (Color32::from_rgb(18, 19, 27), Color32::from_rgb(27, 29, 40), Color32::from_rgb(61, 64, 84), Color32::from_rgb(233, 233, 242))
             } else {
-                (Color32::from_rgb(238, 242, 242), Color32::WHITE, Color32::from_rgb(200, 210, 210), Color32::from_rgb(22, 32, 31))
+                (Color32::from_rgb(241, 240, 248), Color32::WHITE, Color32::from_rgb(207, 204, 222), Color32::from_rgb(30, 27, 46))
             };
             v.panel_fill = bg;
             v.window_fill = card;
             v.extreme_bg_color = card;
             v.override_text_color = Some(text);
-            v.selection.bg_fill = if dark { Color32::from_rgb(28, 94, 88) } else { Color32::from_rgb(170, 220, 213) };
+            v.selection.bg_fill = if dark { Color32::from_rgb(72, 56, 140) } else { Color32::from_rgb(214, 204, 252) };
             v.selection.stroke = Stroke::new(1.0, text);
             for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
                 w.corner_radius = CornerRadius::same(6);
@@ -46,7 +46,7 @@ pub fn set_up(ctx: &egui::Context) {
                 w.bg_stroke = Stroke::new(1.0, line);
                 w.expansion = 0.0;
             }
-            let hover = Stroke::new(1.0, Color32::from_rgb(47, 158, 147));
+            let hover = Stroke::new(1.0, Color32::from_rgb(139, 108, 246));
             v.widgets.hovered.bg_stroke = hover;
             v.widgets.active.bg_stroke = hover;
             s.spacing.button_padding = egui::vec2(12.0, 6.0);
@@ -143,31 +143,14 @@ pub fn chat(ui: &mut Ui, lines: &[(bool, String)], draft: &mut String, peer: &st
 }
 
 pub fn icon() -> egui::IconData {
-    let (rgba, size) = icon_pixels(64);
-    egui::IconData { rgba, width: size, height: size }
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-64.png")).expect("a valid picture")
 }
-/// Two overlapping screens, drawn here so no image files are needed.
-pub fn icon_pixels(n: u32) -> (Vec<u8>, u32) {
-    let inside = |x: f32, y: f32, cx: f32, cy: f32, hw: f32, hh: f32, r: f32| {
-        let (dx, dy) = ((x - cx).abs() - hw + r, (y - cy).abs() - hh + r);
-        dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) <= r
-    };
-    let colour = |x: f32, y: f32| -> Option<[f32; 3]> {
-        if inside(x, y, 316., 312., 112., 84., 22.) { Some([255., 255., 255.]) }
-        else if inside(x, y, 316., 312., 132., 104., 38.) { Some([15., 118., 110.]) }
-        else if inside(x, y, 206., 206., 122., 92., 24.) { Some([153., 226., 213.]) }
-        else if inside(x, y, 256., 256., 248., 248., 108.) { Some([15., 118., 110.]) }
-        else { None }
-    };
-    let mut out = Vec::with_capacity((n * n * 4) as usize);
-    for y in 0..n { for x in 0..n {
-        let (mut c, mut a) = ([0f32; 3], 0f32);
-        for j in 0..4 { for i in 0..4 {
-            let at = |v: u32, k: i32| (v as f32 + (k as f32 + 0.5) / 4.0) * 512.0 / n as f32;
-            if let Some(p) = colour(at(x, i), at(y, j)) { for k in 0..3 { c[k] += p[k]; } a += 1.0; }
-        }}
-        out.extend(c.map(|v| if a > 0.0 { (v / a) as u8 } else { 0 }));
-        out.push((a / 16.0 * 255.0) as u8);
-    }}
-    (out, n)
+/// For the notification area.
+pub fn small_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-32.png")).expect("a valid picture")
+}
+pub fn logo(ctx: &egui::Context) -> egui::TextureHandle {
+    let i = icon();
+    let image = egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
+    ctx.load_texture("logo", image, egui::TextureOptions::LINEAR)
 }

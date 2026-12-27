@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
+  <img src="assets/logo-light.png" alt="Vantix" width="360">
+</picture>
+
 # VantixDesk
 
 Remote desktop for Windows. No accounts, no licence keys, no session limits. One native program written in Rust.

@@ -82,7 +82,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(h, &mut ps);
                 let fill = |r: RECT, c: u32| { let b = CreateSolidBrush(COLORREF(c)); FillRect(dc, &r, b); let _ = DeleteObject(b.into()); };
-                fill(RECT { left: 0, top: 0, right: W, bottom: H }, 0x006e760f); // teal, as BGR
+                fill(RECT { left: 0, top: 0, right: W, bottom: H }, 0x00e03f6d); // violet, as BGR
                 fill(RECT { left: W - BUTTON, top: 5, right: W - 6, bottom: H - 5 }, 0x00ffffff);
                 let font = CreateFontW(-16, 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, PCWSTR(w!("Segoe UI").0));
                 let old = SelectObject(dc, font.into());

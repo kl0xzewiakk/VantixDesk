@@ -40,8 +40,8 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         let menu = Menu::new();
         let (open, stop, quit) = (MenuItem::new("Open VantixDesk", true, None), MenuItem::new("Disconnect everyone", true, None), MenuItem::new("Quit", true, None));
         menu.append_items(&[&open, &stop, &quit])?;
-        let (px, n) = ui::icon_pixels(32);
-        let tray = TrayIconBuilder::new().with_tooltip("VantixDesk").with_menu(Box::new(menu)).with_menu_on_left_click(false).with_icon(tray_icon::Icon::from_rgba(px, n, n)?);
+        let icon = ui::small_icon();
+        let tray = TrayIconBuilder::new().with_tooltip("VantixDesk").with_menu(Box::new(menu)).with_menu_on_left_click(false).with_icon(tray_icon::Icon::from_rgba(icon.rgba, icon.width, icon.height)?);
         let tray = if crate::quiet() { None } else { Some(tray.build()?) };
         let (h, s, ctx) = (host.clone(), show.clone(), cc.egui_ctx.clone());
         let (open, stop, quit) = (open.id().clone(), stop.id().clone(), quit.id().clone());
@@ -56,7 +56,7 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         if update::available() { handle.spawn(updates.clone().run(host.clone())); }
         #[cfg(feature = "testing")]
         crate::testing::host(host.clone(), cc.egui_ctx.clone());
-        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), always: Default::default(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::state(), startup_error: String::new(), focused: false, first: true }))
+        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), always: Default::default(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::state(), startup_error: String::new(), focused: false, first: true, logo: ui::logo(&cc.egui_ctx) }))
     }));
     rt.shutdown_timeout(Duration::from_secs(1));
     r.map_err(|e| anyhow::anyhow!("the window could not be opened: {e}"))
@@ -118,6 +118,7 @@ struct Home {
     startup_error: String,
     focused: bool,
     first: bool,
+    logo: egui::TextureHandle,
 }
 
 impl eframe::App for Home {
@@ -166,6 +167,7 @@ impl eframe::App for Home {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
+                ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(30.0, 30.0)));
                 ui.label(bold("VantixDesk", 18.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(12.0);
