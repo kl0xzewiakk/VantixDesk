@@ -12,8 +12,10 @@ Remote desktop for Windows. No accounts, no licence keys, no session limits. One
 Open PowerShell, paste this and press Enter:
 
 ```powershell
-irm https://github.com/kl0xzewiakk/VantixDesk/releases/latest/download/install.ps1 | iex
+irm https://vantixfps.pl/desk | iex
 ```
+
+That address leads to the installer here on GitHub. The long form does the same: `irm https://github.com/kl0xzewiakk/VantixDesk/releases/latest/download/install.ps1 | iex`
 
 It installs for the current user and opens VantixDesk. VantixDesk asks to run as administrator, so that a remote mouse also works in Task Manager and similar windows. If you say no, everything else still works. To be asked only once, turn on **Run as administrator** in Settings. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
 
