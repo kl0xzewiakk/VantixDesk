@@ -8,7 +8,7 @@ use std::time::Duration;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// "owner/name", set by the release workflow. Copies built by hand don't update.
-const REPO: Option<&str> = option_env!("PEERDESK_REPO");
+const REPO: Option<&str> = option_env!("VANTIXDESK_REPO");
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Status {
@@ -28,7 +28,7 @@ pub struct Release {
 
 fn base() -> Option<String> {
     #[cfg(feature = "testing")]
-    if let Ok(u) = std::env::var("PEERDESK_UPDATE_URL") {
+    if let Ok(u) = std::env::var("VANTIXDESK_UPDATE_URL") {
         return Some(u);
     }
     REPO.filter(|r| !r.is_empty()).map(|r| format!("https://github.com/{r}/releases/latest/download"))
@@ -47,7 +47,7 @@ pub async fn fetch(ep: &Endpoint) -> Result<Option<Release>> {
     let base = base().context("updates are not set up")?;
     let http = reqwest::Client::builder()
         .tls_backend_preconfigured(ep.tls_config().clone())
-        .user_agent("PeerDesk")
+        .user_agent("VantixDesk")
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
         .build()?;
@@ -56,8 +56,8 @@ pub async fn fetch(ep: &Endpoint) -> Result<Option<Release>> {
     if !newer(&r.version, VERSION) {
         return Ok(None);
     }
-    let new = std::env::current_exe()?.with_file_name("peerdesk.new.exe");
-    let file = http.get(format!("{base}/peerdesk.exe")).send().await?.error_for_status()?.bytes().await?;
+    let new = std::env::current_exe()?.with_file_name("vantixdesk.new.exe");
+    let file = http.get(format!("{base}/vantixdesk.exe")).send().await?.error_for_status()?.bytes().await?;
     if crate::config::hex(&Sha256::digest(&file)) != r.sha256.to_lowercase() {
         bail!("the download is damaged");
     }
@@ -74,7 +74,7 @@ pub async fn fetch(ep: &Endpoint) -> Result<Option<Release>> {
 /// Swaps the files and starts the new version. The caller then exits.
 pub fn install(hidden: bool) -> Result<()> {
     let exe = std::env::current_exe()?;
-    let (new, old) = (exe.with_file_name("peerdesk.new.exe"), exe.with_file_name("peerdesk.old.exe"));
+    let (new, old) = (exe.with_file_name("vantixdesk.new.exe"), exe.with_file_name("vantixdesk.old.exe"));
     let _ = std::fs::remove_file(&old);
     swap(&exe, &new, &old)?;
     let mut c = std::process::Command::new(&exe);
@@ -98,7 +98,7 @@ fn swap(exe: &Path, new: &Path, old: &Path) -> Result<()> {
 }
 pub fn clean_up() {
     if let Ok(exe) = std::env::current_exe() {
-        for f in ["peerdesk.old.exe", "peerdesk.new.exe"] {
+        for f in ["vantixdesk.old.exe", "vantixdesk.new.exe", "peerdesk.old.exe", "peerdesk.new.exe"] {
             let _ = std::fs::remove_file(exe.with_file_name(f));
         }
     }

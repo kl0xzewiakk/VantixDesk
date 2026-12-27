@@ -1,6 +1,6 @@
 //! Finding the other computer and talking to it.
 //!
-//! Every PeerDesk has a key pair, and its 10-digit address is a slow hash of the
+//! Every VantixDesk has a key pair, and its 10-digit address is a slow hash of the
 //! public key. So an address can't be claimed by someone else: whatever a directory
 //! answers, the key must hash back to the address that was typed.
 //!
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
+// "peerdesk" was the name before 0.4. Changing it here would change every address.
 pub const ALPN: &[u8] = b"peerdesk/3";
 
 pub fn address_of(id: &EndpointId) -> u64 {
@@ -149,7 +150,7 @@ pub enum ToViewer {
     AdminWindow(bool),
     /// Once a second, independent of the picture. Only for level 2 and up.
     Alive,
-    /// PeerDesk was restarted here and doesn't know the session any more: ask anew. Only for level 2 and up.
+    /// VantixDesk was restarted here and doesn't know the session any more: ask anew. Only for level 2 and up.
     Restarted,
     Chat(String),
     ClipDone(u64),

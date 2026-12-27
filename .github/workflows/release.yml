@@ -1,4 +1,4 @@
-# Raise "version" in Cargo.toml on main, and this builds PeerDesk and publishes
+# Raise "version" in Cargo.toml on main, and this builds VantixDesk and publishes
 # it as a release. Installed copies then update themselves.
 name: Release
 on:
@@ -16,7 +16,7 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      PEERDESK_REPO: ${{ github.repository }}
+      VANTIXDESK_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
       - name: Is this a new version?
@@ -32,19 +32,20 @@ jobs:
       - run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
       # The version in Cargo.lock follows Cargo.toml by itself, so no --locked here.
-      - run: cargo test --bin peerdesk
+      - run: cargo test --bin vantixdesk
       - name: Build
         if: steps.version.outputs.new
         run: |
           cargo build --release
           mkdir out
-          cp target/release/peerdesk.exe out/
-          out/peerdesk.exe is-version "${{ steps.version.outputs.version }}"
-          printf '{"version":"%s","sha256":"%s"}\n' "${{ steps.version.outputs.version }}" "$(sha256sum out/peerdesk.exe | cut -d' ' -f1)" > out/latest.json
-          sed "s#OWNER/peerdesk#$GITHUB_REPOSITORY#g" install.ps1 > out/install.ps1
+          cp target/release/vantixdesk.exe out/
+          cp out/vantixdesk.exe out/peerdesk.exe # versions before 0.4 look for this name
+          out/vantixdesk.exe is-version "${{ steps.version.outputs.version }}"
+          printf '{"version":"%s","sha256":"%s"}\n' "${{ steps.version.outputs.version }}" "$(sha256sum out/vantixdesk.exe | cut -d' ' -f1)" > out/latest.json
+          sed "s#OWNER/vantixdesk#$GITHUB_REPOSITORY#g" install.ps1 > out/install.ps1
       - name: Publish
         if: steps.version.outputs.new
         run: >
           gh release create "v${{ steps.version.outputs.version }}"
-          out/peerdesk.exe out/latest.json out/install.ps1
-          --target "$GITHUB_SHA" --title "PeerDesk ${{ steps.version.outputs.version }}" --generate-notes
+          out/vantixdesk.exe out/peerdesk.exe out/latest.json out/install.ps1
+          --target "$GITHUB_SHA" --title "VantixDesk ${{ steps.version.outputs.version }}" --generate-notes

@@ -1,6 +1,6 @@
 [package]
-name = "peerdesk"
-version = "0.3.4"
+name = "vantixdesk"
+version = "0.4.0"
 edition = "2024"
 description = "Remote desktop without accounts, licences or limits"
 license = "MIT"

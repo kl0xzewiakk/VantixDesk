@@ -20,12 +20,12 @@ static RESTART: AtomicBool = AtomicBool::new(false);
 
 pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("PeerDesk").with_inner_size([860.0, 640.0]).with_min_inner_size([660.0, 480.0]).with_icon(ui::icon()).with_visible(!hidden).with_active(!hidden),
+        viewport: egui::ViewportBuilder::default().with_title("VantixDesk").with_inner_size([860.0, 640.0]).with_min_inner_size([660.0, 480.0]).with_icon(ui::icon()).with_visible(!hidden).with_active(!hidden),
         ..Default::default()
     };
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().on_thread_start(crate::net::quick_thread).build()?;
     let handle = rt.handle().clone();
-    let r = eframe::run_native("PeerDesk", options, Box::new(move |cc| {
+    let r = eframe::run_native("VantixDesk", options, Box::new(move |cc| {
         ui::set_up(&cc.egui_ctx);
         let (a, b) = (cc.egui_ctx.clone(), cc.egui_ctx.clone());
         let show = move || {
@@ -38,10 +38,10 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         show_requested(Box::new(show.clone()));
 
         let menu = Menu::new();
-        let (open, stop, quit) = (MenuItem::new("Open PeerDesk", true, None), MenuItem::new("Disconnect everyone", true, None), MenuItem::new("Quit", true, None));
+        let (open, stop, quit) = (MenuItem::new("Open VantixDesk", true, None), MenuItem::new("Disconnect everyone", true, None), MenuItem::new("Quit", true, None));
         menu.append_items(&[&open, &stop, &quit])?;
         let (px, n) = ui::icon_pixels(32);
-        let tray = TrayIconBuilder::new().with_tooltip("PeerDesk").with_menu(Box::new(menu)).with_menu_on_left_click(false).with_icon(tray_icon::Icon::from_rgba(px, n, n)?);
+        let tray = TrayIconBuilder::new().with_tooltip("VantixDesk").with_menu(Box::new(menu)).with_menu_on_left_click(false).with_icon(tray_icon::Icon::from_rgba(px, n, n)?);
         let tray = if crate::quiet() { None } else { Some(tray.build()?) };
         let (h, s, ctx) = (host.clone(), show.clone(), cc.egui_ctx.clone());
         let (open, stop, quit) = (open.id().clone(), stop.id().clone(), quit.id().clone());
@@ -56,7 +56,7 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         if update::available() { handle.spawn(updates.clone().run(host.clone())); }
         #[cfg(feature = "testing")]
         crate::testing::host(host.clone(), cc.egui_ctx.clone());
-        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), always: Default::default(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::enabled(), startup_error: String::new(), focused: false, first: true }))
+        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), always: Default::default(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::state(), startup_error: String::new(), focused: false, first: true }))
     }));
     rt.shutdown_timeout(Duration::from_secs(1));
     r.map_err(|e| anyhow::anyhow!("the window could not be opened: {e}"))
@@ -114,7 +114,7 @@ struct Home {
     recents: Vec<config::Recent>,
     copied: f64,
     visible: bool,
-    startup: bool,
+    startup: crate::startup::State,
     startup_error: String,
     focused: bool,
     first: bool,
@@ -142,7 +142,7 @@ impl eframe::App for Home {
         }
         if RESTART.load(SeqCst) {
             let ids: Vec<u64> = self.host.sessions.lock().unwrap().iter().map(|s| s.id).collect();
-            for id in ids { self.host.end(id, "PeerDesk is restarting there as administrator. Connect again in a few seconds."); }
+            for id in ids { self.host.end(id, "VantixDesk is restarting there as administrator. Connect again in a few seconds."); }
             QUIT.store(true, SeqCst);
         }
         if QUIT.load(SeqCst) {
@@ -166,13 +166,14 @@ impl eframe::App for Home {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
-                ui.label(bold("PeerDesk", 18.0));
+                ui.label(bold("VantixDesk", 18.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(12.0);
                     let to = if self.page == Page::Home { "Settings" } else { "Back" };
                     if ui.button(to).clicked() {
                         self.page = if self.page == Page::Home { Page::Settings } else { Page::Home };
                         self.note.clear();
+                        self.startup = crate::startup::state();
                     }
                     let (text, colour) = match *self.host.status.lock().unwrap() {
                         Status::Online => ("● Ready", ui::accent(ui)),
@@ -189,7 +190,7 @@ impl eframe::App for Home {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
                     if let update::Status::Ready(v) = self.updates.status.lock().unwrap().clone() {
                         ui::card(ui, false, |ui| ui.horizontal(|ui| {
-                            ui.label(format!("PeerDesk {v} is ready. It installs itself when nobody is using the app."));
+                            ui.label(format!("VantixDesk {v} is ready. It installs itself when nobody is using the app."));
                             if ui::primary(ui, "Restart now").clicked() { INSTALL.store(true, SeqCst); ui.ctx().request_repaint(); }
                         }));
                     }
@@ -275,7 +276,7 @@ impl Home {
                             Err(e) => self.error = format!("{e:#}"),
                         }
                     }
-                    ui.label(muted("Task Manager and similar windows ignore them otherwise. PeerDesk restarts, and they have to connect again."));
+                    ui.label(muted("Task Manager and similar windows ignore them otherwise. VantixDesk restarts, and they have to connect again."));
                 });
             }
             let draft = self.drafts.entry(s.id).or_default();
@@ -350,12 +351,16 @@ impl Home {
                 if ui.add(egui::TextEdit::singleline(text).char_limit(40).desired_width(260.0).margin(vec2(8.0, 6.0))).lost_focus() && !text.trim().is_empty() && *text != c.name { c.name = text.trim().into(); changed = true; }
             });
             changed |= ui.checkbox(&mut c.allow_incoming, "Let others ask to connect to this computer").changed();
-            let admin = crate::admin::is_admin() || crate::admin::available();
-            if ui.checkbox(&mut self.startup, if admin { "Always run as administrator, and start with Windows" } else { "Start with Windows, in the background" }).changed() {
-                self.startup_error.clear();
-                if let Err(e) = crate::startup::set(self.startup) { self.startup_error = format!("{e:#}"); self.startup = !self.startup; }
+            let before = self.startup;
+            if before.admin || crate::admin::is_admin() || crate::admin::available() {
+                ui.checkbox(&mut self.startup.admin, "Run as administrator, without asking each time");
+                ui.label(muted("So that a remote mouse also works in Task Manager and similar windows. VantixDesk still opens only when you open it."));
             }
-            if admin { ui.label(muted("Then Windows doesn’t ask each time you open PeerDesk, and it is ready after a restart as soon as you sign in.")); }
+            ui.checkbox(&mut self.startup.start, "Start with Windows, in the background");
+            if self.startup != before {
+                self.startup_error.clear();
+                if let Err(e) = crate::startup::set(self.startup) { self.startup_error = format!("{e:#}"); self.startup = before; }
+            }
             if !self.startup_error.is_empty() { ui.label(RichText::new(&self.startup_error).color(ui::danger(ui))); }
         });
         ui::card(ui, false, |ui| {
@@ -393,7 +398,7 @@ impl Home {
             ui.label(bold("Updates", 15.0));
             let s = self.updates.status.lock().unwrap().clone();
             ui.add_enabled_ui(s != update::Status::Unavailable, |ui| {
-                changed |= ui.checkbox(&mut c.auto_update, "Update PeerDesk automatically").changed();
+                changed |= ui.checkbox(&mut c.auto_update, "Update VantixDesk automatically").changed();
                 if ui.button("Check now").clicked() { self.updates.check.notify_one(); }
             });
             ui.label(muted(match s {
@@ -404,7 +409,7 @@ impl Home {
                 update::Status::Ready(v) => format!("Version {v} is ready to install."),
                 update::Status::Failed => "The last check didn’t work. It tries again later.".into(),
             }));
-            ui.label(muted(format!("PeerDesk {}. Free software under the MIT licence.", update::VERSION)));
+            ui.label(muted(format!("VantixDesk {}. Free software under the MIT licence.", update::VERSION)));
         });
         if changed {
             if let Err(e) = c.save() { self.note = format!("Settings can’t be saved: {e:#}"); }

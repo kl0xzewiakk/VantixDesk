@@ -10,7 +10,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Input::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Marks events that PeerDesk made itself, so the keyboard hook never sends them on.
+/// Marks events that VantixDesk made itself, so the keyboard hook never sends them on.
 const MARK: usize = 0x5044_4b31;
 
 #[derive(Clone, Copy, Debug)]
@@ -102,7 +102,7 @@ pub static DRY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn send(input: INPUT) {
     #[cfg(feature = "testing")]
-    if std::env::var_os("PEERDESK_DRY_INPUT").is_some() {
+    if std::env::var_os("VANTIXDESK_DRY_INPUT").is_some() {
         let text = unsafe {
             if input.r#type == INPUT_KEYBOARD {
                 let k = input.Anonymous.ki;
@@ -182,7 +182,7 @@ static HOOK: OnceLock<Hook> = OnceLock::new();
 /// from this PC, while CATCH_KEYS is set.
 pub fn start_hook(out: UnboundedSender<(u16, bool)>, wake: impl Fn() + Send + Sync + 'static) {
     #[cfg(feature = "testing")]
-    if std::env::var_os("PEERDESK_NO_HOOK").is_some() {
+    if std::env::var_os("VANTIXDESK_NO_HOOK").is_some() {
         return;
     }
     // The window library asks Windows for raw input. While that is on, Windows does not

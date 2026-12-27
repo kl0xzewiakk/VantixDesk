@@ -1,6 +1,6 @@
 //! Windows keeps normal programs from clicking or typing into windows that run as
 //! administrator, Task Manager for example. This notices when that happens, and can
-//! restart PeerDesk as administrator, which the person at this PC has to confirm.
+//! restart VantixDesk as administrator, which the person at this PC has to confirm.
 use anyhow::Result;
 use windows::Win32::Foundation::*;
 use windows::Win32::Security::*;
@@ -50,7 +50,7 @@ pub fn is_admin() -> bool {
 }
 
 /// Only for people who are administrators themselves. For others Windows would switch to
-/// another account, where PeerDesk has other settings and another address.
+/// another account, where VantixDesk has other settings and another address.
 pub fn available() -> bool {
     unsafe {
         let mut token = HANDLE::default();
@@ -109,8 +109,8 @@ mod tests {
     #[test]
     fn knows_who_is_out_of_reach() {
         assert!(!above_us(std::process::id()));
-        // To check a real one: set PEERDESK_ADMIN_PID to a program running as administrator.
-        if let Some(pid) = std::env::var("PEERDESK_ADMIN_PID").ok().and_then(|p| p.parse().ok()) {
+        // To check a real one: set VANTIXDESK_ADMIN_PID to a program running as administrator.
+        if let Some(pid) = std::env::var("VANTIXDESK_ADMIN_PID").ok().and_then(|p| p.parse().ok()) {
             assert!(above_us(pid));
         }
     }

@@ -12,10 +12,10 @@ use std::time::Duration;
 
 pub fn run(address: u64) -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("PeerDesk").with_inner_size([1280.0, 800.0]).with_min_inner_size([760.0, 460.0]).with_icon(ui::icon()).with_drag_and_drop(true).with_visible(!crate::quiet()),
+        viewport: egui::ViewportBuilder::default().with_title("VantixDesk").with_inner_size([1280.0, 800.0]).with_min_inner_size([760.0, 460.0]).with_icon(ui::icon()).with_drag_and_drop(true).with_visible(!crate::quiet()),
         ..Default::default()
     };
-    eframe::run_native("PeerDesk session", options, Box::new(move |cc| {
+    eframe::run_native("VantixDesk session", options, Box::new(move |cc| {
         ui::set_up(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
         let client = Client::start(address, move || ctx.request_repaint());
@@ -65,7 +65,7 @@ impl eframe::App for Window {
         let phase = self.client.state.lock().unwrap().phase.clone();
         let name = self.client.state.lock().unwrap().name.clone();
         if name != self.title {
-            ctx.send_viewport_cmd(ViewportCommand::Title(format!("{name} – PeerDesk")));
+            ctx.send_viewport_cmd(ViewportCommand::Title(format!("{name} – VantixDesk")));
             self.title = name;
         }
         if TOGGLE_FULLSCREEN.swap(false, Relaxed) {
@@ -121,7 +121,7 @@ impl Window {
             match phase {
                 Phase::Waiting { password } => {
                     ui.label(bold("Waiting for them to accept", 22.0));
-                    ui.label(muted(format!("Someone at {address} has to accept in PeerDesk.")));
+                    ui.label(muted(format!("Someone at {address} has to accept in VantixDesk.")));
                     ui.add_space(8.0);
                     ui.spinner();
                     if password {
@@ -253,7 +253,7 @@ impl Window {
         let note = if reconnecting { Some("Connection interrupted. Reconnecting…") }
             else if blocked { Some("Windows is not showing its screen right now (a security prompt or the lock screen).") }
             else if busy { Some("The other PC is very busy. Still connected; the picture comes back as soon as it can.") }
-            else if admin && perms.control { Some("An administrator window, such as Task Manager, is in front there, so Windows blocks your mouse and keyboard.\nAsk them to close it, or to press \"Allow administrator windows\" in PeerDesk.") }
+            else if admin && perms.control { Some("An administrator window, such as Task Manager, is in front there, so Windows blocks your mouse and keyboard.\nAsk them to close it, or to press \"Allow administrator windows\" in VantixDesk.") }
             else if copying { Some("Copying to the other PC…") } else { None };
         if let Some(n) = note {
             egui::Area::new(egui::Id::unique("note")).anchor(Align2::CENTER_TOP, vec2(0.0, 64.0)).interactable(false).show(ctx, |ui| {

@@ -36,13 +36,13 @@ pub fn start(on_stop: impl Fn() + Send + Sync + 'static) {
     let (ready, wait) = std::sync::mpsc::channel();
     std::thread::spawn(move || unsafe {
         let module = GetModuleHandleW(None).unwrap_or_default();
-        let class = w!("PeerDeskBar");
+        let class = w!("VantixDeskBar");
         let c = WNDCLASSW {
             lpfnWndProc: Some(proc), hInstance: module.into(), lpszClassName: class,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default()
         };
         RegisterClassW(&c);
-        let h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("PeerDesk session"), WS_POPUP, 0, 0, W, H, None, None, Some(module.into()), None);
+        let h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("VantixDesk session"), WS_POPUP, 0, 0, W, H, None, None, Some(module.into()), None);
         if let Ok(h) = h {
             WINDOW.store(h.0 as isize, Ordering::SeqCst);
             SetTimer(Some(h), 1, 2000, None);

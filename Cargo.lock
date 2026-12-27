@@ -3374,28 +3374,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "peerdesk"
-version = "0.3.4"
-dependencies = [
- "anyhow",
- "argon2",
- "eframe",
- "flate2",
- "iroh",
- "iroh-dns",
- "rand",
- "reqwest",
- "rfd",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tray-icon",
- "windows",
- "winresource",
-]
-
-[[package]]
 name = "pem-rfc7468"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4907,6 +4885,28 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "vantixdesk"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "eframe",
+ "flate2",
+ "iroh",
+ "iroh-dns",
+ "rand",
+ "reqwest",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tray-icon",
+ "windows",
+ "winresource",
+]
 
 [[package]]
 name = "vello_common"

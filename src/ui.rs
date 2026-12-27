@@ -114,7 +114,7 @@ pub fn transfers(ui: &mut Ui, t: &Transfers, peer: &str) {
                     });
                 }
                 State::Waiting => { ui.small("Waiting…"); }
-                State::Done if x.incoming => { ui.small(muted("Saved in Downloads › PeerDesk")); }
+                State::Done if x.incoming => { ui.small(muted("Saved in Downloads › VantixDesk")); }
                 State::Done => { ui.small(muted("Sent")); }
                 _ => { ui.small(RichText::new(format!("Not sent: {}", x.note)).color(danger(ui))); }
             }

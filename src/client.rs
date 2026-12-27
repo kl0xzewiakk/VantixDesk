@@ -141,7 +141,7 @@ impl Client {
             tokio::time::sleep(Duration::from_millis(700)).await;
         }
         let Some(target) = target else {
-            return Ok("No computer with that address is online. Check the number, and that PeerDesk is running there.".into());
+            return Ok("No computer with that address is online. Check the number, and that VantixDesk is running there.".into());
         };
         let mut resume: Option<String> = None;
         let mut lost_at: Option<Instant> = None;
@@ -285,7 +285,7 @@ impl Client {
                             // Lets us straight in if we are on its list, and asks the person there otherwise.
                             *resume = None;
                             lost_at.get_or_insert_with(Instant::now);
-                            bail!("PeerDesk was restarted there");
+                            bail!("VantixDesk was restarted there");
                         }
                         ToViewer::Bye(why) => return Ok(why),
                     }

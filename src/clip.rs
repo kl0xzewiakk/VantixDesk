@@ -257,7 +257,7 @@ pub async fn receive(r: &mut RecvStream, files_allowed: bool) -> Result<u64> {
             if !files_allowed || list.is_empty() || list.len() > 5000 || total.is_none_or(|t| t > MAX_FILES) {
                 bail!("files not accepted");
             }
-            let dir = std::env::temp_dir().join("PeerDesk").join(format!("copied-{:016x}", rand::random::<u64>()));
+            let dir = std::env::temp_dir().join("VantixDesk").join(format!("copied-{:016x}", rand::random::<u64>()));
             tokio::fs::create_dir_all(&dir).await?;
             let mut paths = Vec::new();
             for (name, size) in list {
@@ -300,7 +300,7 @@ pub mod fake {
     use std::sync::Mutex;
     static STATE: Mutex<(u32, Option<Clip>)> = Mutex::new((1, None));
     pub fn on() -> bool {
-        std::env::var_os("PEERDESK_FAKE_CLIPBOARD").is_some()
+        std::env::var_os("VANTIXDESK_FAKE_CLIPBOARD").is_some()
     }
     pub fn sequence() -> u32 {
         STATE.lock().unwrap().0

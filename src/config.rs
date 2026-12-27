@@ -1,4 +1,4 @@
-//! Settings in %APPDATA%\PeerDesk, and the small log file next to them.
+//! Settings in %APPDATA%\PeerDesk (the name before 0.4, kept so every PC keeps its address), and the small log file next to them.
 use anyhow::{Result, bail};
 use argon2::{Algorithm, Argon2, Params, Version};
 use iroh::SecretKey;
@@ -53,17 +53,17 @@ impl Default for Config {
 }
 
 pub fn dir() -> PathBuf {
-    if let Ok(p) = std::env::var("PEERDESK_PROFILE") {
+    if let Ok(p) = std::env::var("VANTIXDESK_PROFILE") {
         return p.into();
     }
     PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("PeerDesk")
 }
 
 pub fn downloads() -> PathBuf {
-    if let Ok(p) = std::env::var("PEERDESK_PROFILE") {
+    if let Ok(p) = std::env::var("VANTIXDESK_PROFILE") {
         return PathBuf::from(p).join("downloads");
     }
-    PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into())).join("Downloads").join("PeerDesk")
+    PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into())).join("Downloads").join("VantixDesk")
 }
 
 /// Replaces a file in one step, so a crash can't leave half of it.

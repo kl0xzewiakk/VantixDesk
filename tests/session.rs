@@ -1,4 +1,4 @@
-//! Runs two real copies of PeerDesk against each other, over the real network.
+//! Runs two real copies of VantixDesk against each other, over the real network.
 //! Needs a desktop and an internet connection:
 //!
 //!     cargo test --features testing
@@ -26,17 +26,17 @@ struct App {
 }
 impl App {
     fn start(args: &[&str]) -> Self {
-        let dir = std::env::temp_dir().join(format!("peerdesk-test-{}-{:?}", std::process::id(), Instant::now()).replace([' ', '{', '}', ':'], ""));
+        let dir = std::env::temp_dir().join(format!("vantixdesk-test-{}-{:?}", std::process::id(), Instant::now()).replace([' ', '{', '}', ':'], ""));
         std::fs::create_dir_all(&dir).unwrap();
         Self::start_in(args, dir)
     }
     fn start_in(args: &[&str], dir: PathBuf) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_peerdesk"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_vantixdesk"))
             .args(args)
-            .env("PEERDESK_PROFILE", &dir)
-            .env("PEERDESK_FAKE_CLIPBOARD", "1")
-            .env("PEERDESK_DRY_INPUT", "1")
-            .env("PEERDESK_NO_HOOK", "1")
+            .env("VANTIXDESK_PROFILE", &dir)
+            .env("VANTIXDESK_FAKE_CLIPBOARD", "1")
+            .env("VANTIXDESK_DRY_INPUT", "1")
+            .env("VANTIXDESK_NO_HOOK", "1")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
             .spawn().unwrap();
         Self { input: child.stdin.take().unwrap(), output: BufReader::new(child.stdout.take().unwrap()), child, dir }
@@ -366,10 +366,10 @@ fn address_and_recent_survive_a_restart() {
     h.until("request after both restarted", 60, |s| s["sessions"][0]["phase"] == "Asking");
 }
 
-/// A long session: PEERDESK_SOAK=minutes. Checks that it never drops and memory stays flat.
+/// A long session: VANTIXDESK_SOAK=minutes. Checks that it never drops and memory stays flat.
 #[test]
 fn soak() {
-    let Some(minutes) = std::env::var("PEERDESK_SOAK").ok().and_then(|m| m.parse::<u64>().ok()) else { return };
+    let Some(minutes) = std::env::var("VANTIXDESK_SOAK").ok().and_then(|m| m.parse::<u64>().ok()) else { return };
     let (mut h, mut v) = pair();
     std::thread::sleep(Duration::from_secs(30));
     let (m0, n0) = (h.state()["memory"].as_u64().unwrap(), v.state()["memory"].as_u64().unwrap());
