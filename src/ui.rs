@@ -1,18 +1,18 @@
 //! Look and pieces shared by both windows.
 use crate::files::{State, Transfers};
-use eframe::egui::{self, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Response, RichText, Role, Sense, Stroke, StrokeKind, Theme, Ui, WidgetInfo, WidgetText, pos2, vec2};
+use eframe::egui::{self, FontTweak, epaint::text::VariationCoords, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Response, RichText, Role, Sense, Stroke, StrokeKind, Theme, Ui, WidgetInfo, WidgetText, pos2, vec2};
 use std::sync::Arc;
 
-pub fn accent(ui: &Ui) -> Color32 {
-    if ui.visuals().dark_mode { Color32::from_rgb(124, 92, 240) } else { Color32::from_rgb(109, 63, 224) }
-}
-pub fn danger(ui: &Ui) -> Color32 {
-    if ui.visuals().dark_mode { Color32::from_rgb(240, 138, 128) } else { Color32::from_rgb(179, 38, 30) }
-}
-
-pub fn good(ui: &Ui) -> Color32 {
-    if ui.visuals().dark_mode { Color32::from_rgb(74, 210, 149) } else { Color32::from_rgb(22, 140, 88) }
-}
+/// The colours of vantixfps.pl/desk.
+pub const INK: Color32 = Color32::from_rgb(7, 6, 12);
+const CARD: Color32 = Color32::from_rgb(16, 14, 25);
+const LINE: Color32 = Color32::from_rgb(38, 36, 47);
+const MIST: Color32 = Color32::from_rgb(172, 167, 191);
+const ACCENT: Color32 = Color32::from_rgb(109, 75, 255);
+const ACCENT_HOVER: Color32 = Color32::from_rgb(125, 95, 255);
+const FOCUS: Color32 = Color32::from_rgb(165, 150, 255);
+pub const DANGER: Color32 = Color32::from_rgb(255, 138, 128);
+pub const GOOD: Color32 = Color32::from_rgb(52, 211, 153);
 
 /// Signs from the icon font that comes with Windows 10 and 11.
 pub mod sign {
@@ -36,57 +36,90 @@ fn signs(size: f32) -> FontId {
 }
 
 pub fn set_up(ctx: &egui::Context) {
-    // Windows' own font: looks at home and has every European letter.
+    // The same font as on the page. Windows' own one fills in letters it doesn't have.
     let mut fonts = FontDefinitions::default();
+    for (name, family, weight, width) in [("text", FontFamily::Proportional, 430.0, 100.0), ("bold", FontFamily::Name("bold".into()), 640.0, 100.0), ("wide", FontFamily::Name("wide".into()), 780.0, 116.0)] {
+        let tweak = FontTweak { coords: VariationCoords::new([(b"wght", weight), (b"wdth", width)]), ..Default::default() };
+        fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(include_bytes!("../assets/Archivo.ttf")).tweak(tweak)));
+        fonts.families.entry(family).or_default().insert(0, name.into());
+    }
     let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
-    for (name, file, family) in [("segoe", "segoeui.ttf", FontFamily::Proportional), ("segoe-bold", "seguisb.ttf", FontFamily::Name("bold".into())), ("signs-10", "segmdl2.ttf", FontFamily::Name("signs".into())), ("signs-11", "SegoeIcons.ttf", FontFamily::Name("signs".into()))] {
-        let list = fonts.families.entry(family).or_default();
+    for (name, file, family) in [("segoe", "segoeui.ttf", FontFamily::Proportional), ("segoe-bold", "seguisb.ttf", FontFamily::Name("bold".into())), ("segoe-bold", "seguisb.ttf", FontFamily::Name("wide".into())), ("signs-11", "SegoeIcons.ttf", FontFamily::Name("signs".into())), ("signs-10", "segmdl2.ttf", FontFamily::Name("signs".into()))] {
+        let list = fonts.families.entry(family.clone()).or_default();
         if let Ok(raw) = std::fs::read(dir.join(file)) {
-            list.insert(0, name.into());
+            list.insert(if family == FontFamily::Name("signs".into()) { list.len() } else { 1 }, name.into());
             fonts.font_data.insert(name.into(), Arc::new(FontData::from_owned(raw)));
         }
     }
     let fallback = fonts.families[&FontFamily::Proportional].clone();
-    for f in ["bold", "signs"] { fonts.families.get_mut(&FontFamily::Name(f.into())).unwrap().extend(fallback.clone()); }
+    for f in ["bold", "wide", "signs"] { fonts.families.get_mut(&FontFamily::Name(f.into())).unwrap().extend(fallback.clone()); }
     ctx.set_fonts(fonts);
-    for theme in [Theme::Light, Theme::Dark] {
-        ctx.style_mut_of(theme, |s| {
-            let dark = theme == Theme::Dark;
-            let v = &mut s.visuals;
-            let c = Color32::from_rgb;
-            let (bg, card, line, text, field, button, hover) = if dark {
-                (c(15, 16, 23), c(23, 25, 35), c(36, 38, 52), c(236, 236, 245), c(15, 16, 23), c(37, 39, 54), c(48, 51, 70))
-            } else {
-                (c(246, 246, 251), Color32::WHITE, c(230, 228, 240), c(28, 26, 43), c(244, 243, 250), c(238, 236, 247), c(226, 223, 241))
-            };
-            v.panel_fill = bg;
-            v.window_fill = card;
-            v.window_stroke = Stroke::new(1.0, line);
-            v.window_corner_radius = CornerRadius::same(12);
-            v.menu_corner_radius = CornerRadius::same(10);
-            v.extreme_bg_color = field;
-            v.override_text_color = Some(text);
-            v.weak_text_color = Some(if dark { c(146, 149, 170) } else { c(103, 100, 124) });
-            v.selection.bg_fill = if dark { c(62, 48, 122) } else { c(222, 213, 253) };
-            v.selection.stroke = Stroke::new(1.0, c(139, 108, 246));
-            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, line);
-            for (w, fill) in [(&mut v.widgets.inactive, button), (&mut v.widgets.hovered, hover), (&mut v.widgets.active, hover), (&mut v.widgets.open, hover)] {
-                w.corner_radius = CornerRadius::same(8);
-                w.weak_bg_fill = fill;
-                w.bg_fill = fill;
-                w.bg_stroke = Stroke::NONE;
-                w.expansion = 0.0;
-            }
-            // Only visible when reached with the keyboard or the mouse.
-            v.widgets.active.bg_stroke = Stroke::new(1.0, c(139, 108, 246));
-            s.spacing.button_padding = vec2(14.0, 7.0);
-            s.spacing.item_spacing = vec2(8.0, 8.0);
-            s.spacing.interact_size.y = 32.0;
-            for (style, size) in [(egui::TextStyle::Body, 14.5), (egui::TextStyle::Button, 14.5), (egui::TextStyle::Small, 12.5)] {
-                s.text_styles.insert(style, egui::FontId::proportional(size));
-            }
-        });
+    // Always dark, like the page, and so is the title bar.
+    ctx.set_theme(Theme::Dark);
+    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark));
+    ctx.style_mut_of(Theme::Dark, |s| {
+        let v = &mut s.visuals;
+        let c = Color32::from_rgb;
+        v.panel_fill = INK;
+        v.window_fill = CARD;
+        v.window_stroke = Stroke::new(1.0, LINE);
+        v.window_corner_radius = CornerRadius::same(14);
+        v.menu_corner_radius = CornerRadius::same(12);
+        v.extreme_bg_color = INK;
+        v.override_text_color = Some(c(236, 235, 244));
+        v.weak_text_color = Some(MIST);
+        v.selection.bg_fill = c(48, 36, 104);
+        v.selection.stroke = Stroke::new(1.5, FOCUS);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+        for (w, fill, line) in [(&mut v.widgets.inactive, c(31, 29, 41), c(49, 47, 60)), (&mut v.widgets.hovered, c(45, 43, 56), c(74, 72, 86)), (&mut v.widgets.active, c(45, 43, 56), FOCUS), (&mut v.widgets.open, c(45, 43, 56), c(74, 72, 86))] {
+            w.corner_radius = CornerRadius::same(10);
+            w.weak_bg_fill = fill;
+            w.bg_fill = fill;
+            w.bg_stroke = Stroke::new(1.0, line);
+            w.expansion = 0.0;
+        }
+        s.spacing.button_padding = vec2(15.0, 7.0);
+        s.spacing.item_spacing = vec2(8.0, 8.0);
+        s.spacing.interact_size.y = 34.0;
+        for (style, size) in [(egui::TextStyle::Body, 14.5), (egui::TextStyle::Button, 14.5), (egui::TextStyle::Small, 13.0)] {
+            s.text_styles.insert(style, FontId::proportional(size));
+        }
+    });
+}
+
+/// The page's background: nearly black, with a purple light in the upper right.
+pub fn backdrop(ui: &Ui) {
+    let area = ui.ctx().content_rect();
+    let (centre, radius) = (pos2(area.right() - area.width() * 0.2, area.top() + 40.0), (area.width() * 0.62).clamp(380.0, 720.0));
+    let (rings, parts) = (20u32, 48u32);
+    let mut m = egui::Mesh::default();
+    for r in 0..=rings {
+        let far = r as f32 / rings as f32;
+        let colour = INK.lerp_to_gamma(ACCENT, 0.21 * (1.0 - far * far).powi(2));
+        for i in 0..parts {
+            let a = i as f32 / parts as f32 * std::f32::consts::TAU;
+            m.colored_vertex(centre + radius * far * vec2(a.cos(), a.sin()), colour);
+        }
     }
+    for r in 0..rings {
+        for i in 0..parts {
+            let (a, b) = (r * parts + i, r * parts + (i + 1) % parts);
+            m.add_triangle(a, b, a + parts);
+            m.add_triangle(b, b + parts, a + parts);
+        }
+    }
+    ui.painter().rect_filled(area, 0, INK);
+    ui.painter().add(m);
+}
+
+/// The name as on the page: “Desk” runs from blue to purple.
+pub fn name(ui: &mut Ui, size: f32) -> Response {
+    let (blue, violet, pink) = (Color32::from_rgb(127, 178, 255), Color32::from_rgb(143, 123, 255), Color32::from_rgb(192, 139, 255));
+    let mut job = egui::text::LayoutJob::default();
+    let mut add = |text: &str, color| job.append(text, 0.0, egui::TextFormat { font_id: FontId::new(size, FontFamily::Name("wide".into())), color, extra_letter_spacing: -size * 0.02, ..Default::default() });
+    add("Vantix", Color32::WHITE);
+    for (letter, color) in [("D", blue.lerp_to_gamma(violet, 0.4)), ("e", violet), ("s", violet.lerp_to_gamma(pink, 0.5)), ("k", pink)] { add(letter, color); }
+    ui.label(job)
 }
 
 pub fn bold(s: impl Into<String>, size: f32) -> RichText {
@@ -95,17 +128,36 @@ pub fn bold(s: impl Into<String>, size: f32) -> RichText {
 pub fn muted(s: impl Into<String>) -> RichText {
     RichText::new(s).weak()
 }
-pub fn primary(ui: &mut Ui, text: &str) -> egui::Response {
-    let c = accent(ui);
-    ui.add(egui::Button::new(bold(text, 14.5).color(Color32::WHITE)).fill(c).stroke(Stroke::NONE).min_size(vec2(0.0, 36.0)))
+/// Wide and heavy, for headings and addresses.
+pub fn title(s: impl Into<String>, size: f32) -> RichText {
+    RichText::new(s).family(FontFamily::Name("wide".into())).size(size).color(Color32::WHITE).extra_letter_spacing(-size * 0.02)
 }
-pub fn danger_button(ui: &mut Ui, text: &str) -> egui::Response {
-    let c = danger(ui);
-    ui.button(RichText::new(text).color(c))
+/// The purple button with its light around it.
+pub fn primary(ui: &mut Ui, text: &str) -> Response {
+    let light = ui.painter().add(egui::Shape::Noop);
+    let r = ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for (w, fill, line) in [(&mut w.inactive, ACCENT, ACCENT), (&mut w.hovered, ACCENT_HOVER, ACCENT_HOVER), (&mut w.active, ACCENT_HOVER, Color32::WHITE)] {
+            w.weak_bg_fill = fill;
+            w.bg_stroke = Stroke::new(1.0, line);
+        }
+        ui.add(egui::Button::new(bold(text, 14.5).color(Color32::WHITE)).min_size(vec2(0.0, 36.0)))
+    }).inner;
+    if ui.is_enabled() {
+        let t = ui.ctx().animate_bool_responsive(r.id.with("light"), r.hovered());
+        let shadow = egui::Shadow { offset: [0, 5], blur: 22, spread: 0, color: ACCENT.gamma_multiply(egui::lerp(0.4..=0.75, t)) };
+        ui.painter().set(light, shadow.as_shape(r.rect, 10));
+        let y = r.rect.top() + 1.0;
+        ui.painter().line_segment([pos2(r.rect.left() + 9.0, y), pos2(r.rect.right() - 9.0, y)], Stroke::new(1.0, Color32::from_white_alpha(60)));
+    }
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
+    ui.button(RichText::new(text).color(DANGER))
 }
 pub fn card<R>(ui: &mut Ui, border: bool, f: impl FnOnce(&mut Ui) -> R) -> R {
-    let line = if border { Stroke::new(1.5, accent(ui)) } else { ui.visuals().widgets.noninteractive.bg_stroke };
-    egui::Frame::new().fill(ui.visuals().window_fill).stroke(line).corner_radius(14).inner_margin(20).show(ui, |ui| {
+    let line = if border { Stroke::new(1.5, ACCENT_HOVER) } else { ui.visuals().widgets.noninteractive.bg_stroke };
+    egui::Frame::new().fill(ui.visuals().window_fill).stroke(line).corner_radius(16).inner_margin(20).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), f).inner
     }).inner
@@ -114,13 +166,13 @@ pub fn card<R>(ui: &mut Ui, border: bool, f: impl FnOnce(&mut Ui) -> R) -> R {
 pub fn section<R>(ui: &mut Ui, title: &str, f: impl FnOnce(&mut Ui) -> R) -> R {
     heading(ui, title);
     let r = card(ui, false, f);
-    ui.add_space(14.0);
+    ui.add_space(18.0);
     r
 }
 pub fn heading(ui: &mut Ui, title: &str) {
     ui.horizontal(|ui| {
-        ui.add_space(4.0);
-        ui.label(bold(title, 13.0).weak());
+        ui.add_space(2.0);
+        ui.label(self::title(title, 17.0));
     });
 }
 /// Keeps lines short in a wide window.
@@ -157,8 +209,7 @@ pub fn switch(ui: &mut Ui, on: &mut bool, title: &str, hint: &str) -> Response {
     if let Some(h) = hint { p.galley(at, h, color); }
     let t = ui.ctx().animate_bool_responsive(r.id, *on);
     let track = egui::Rect::from_center_size(pos2(rect.right() - track.x / 2.0, rect.center().y), track);
-    let off = if ui.visuals().dark_mode { Color32::from_rgb(66, 69, 90) } else { Color32::from_rgb(196, 193, 212) };
-    p.rect_filled(track, 11, off.lerp_to_gamma(accent(ui), t));
+    p.rect_filled(track, 11, Color32::from_rgb(58, 53, 83).lerp_to_gamma(ACCENT, t));
     p.circle_filled(pos2(egui::lerp(track.left() + 11.0..=track.right() - 11.0, t), track.center().y), 8.0, Color32::WHITE);
     if r.has_focus() { p.rect_stroke(track.expand(2.0), 13, ui.visuals().selection.stroke, StrokeKind::Outside); }
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -228,7 +279,7 @@ pub fn transfers(ui: &mut Ui, t: &Transfers, peer: &str) {
             ui.add(egui::Label::new(format!("{} {}", if x.incoming { "↓" } else { "↑" }, x.name)).truncate());
             match x.state {
                 State::Running => {
-                    ui.add(egui::ProgressBar::new(x.done as f32 / x.size.max(1) as f32).desired_height(6.0).fill(accent(ui)));
+                    ui.add(egui::ProgressBar::new(x.done as f32 / x.size.max(1) as f32).desired_height(6.0).fill(ACCENT));
                     ui.horizontal(|ui| {
                         ui.small(format!("{} of {}", bytes(x.done), bytes(x.size)));
                         if ui.small_button("Cancel").clicked() { cancel = Some(x.id); }
@@ -237,7 +288,7 @@ pub fn transfers(ui: &mut Ui, t: &Transfers, peer: &str) {
                 State::Waiting => { ui.small("Waiting…"); }
                 State::Done if x.incoming => { ui.small(muted("Saved in Downloads › VantixDesk")); }
                 State::Done => { ui.small(muted("Sent")); }
-                _ => { ui.small(RichText::new(format!("Not sent: {}", x.note)).color(danger(ui))); }
+                _ => { ui.small(RichText::new(format!("Not sent: {}", x.note)).color(DANGER)); }
             }
         });
         ui.add_space(4.0);
@@ -267,7 +318,7 @@ pub fn chat(ui: &mut Ui, lines: &[(bool, String)], draft: &mut String, peer: &st
     }).inner
 }
 pub fn field<'a>(text: &'a mut String, hint: &str) -> egui::TextEdit<'a> {
-    egui::TextEdit::singleline(text).hint_text(hint).margin(vec2(10.0, 8.0))
+    egui::TextEdit::singleline(text).hint_text(hint).margin(vec2(10.0, 8.0)).align(Align2::LEFT_CENTER)
 }
 
 pub fn icon() -> egui::IconData {

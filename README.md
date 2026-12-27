@@ -90,4 +90,4 @@ The tests run two copies against each other and need a desktop and internet. For
 | `input.rs`, `clip.rs`, `files.rs` | Mouse and keyboard, clipboard, files |
 | `update.rs`, `install.ps1` | Updates and installer |
 
-VantixDesk is an independent project and is not connected to AnyDesk. [MIT licence](LICENSE).
+VantixDesk is an independent project and is not connected to AnyDesk. [MIT licence](LICENSE). The app’s font is [Archivo](https://github.com/Omnibus-Type/Archivo), under the [SIL Open Font License](assets/Archivo-OFL.txt).

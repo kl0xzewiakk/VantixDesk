@@ -38,7 +38,6 @@ pub fn viewer(c: Arc<Client>, ctx: eframe::egui::Context) {
         "approve" => { let ids: Vec<u64> = c.transfers.list.lock().unwrap().iter().map(|t| t.id).collect(); for i in ids { c.transfers.answer(i, true); } }
         "copy" | "copyfile" | "copyimage" => copy(cmd, rest),
         "shot" => shot(&ctx, rest),
-        "light" => ctx.set_theme(eframe::egui::Theme::Light),
         "close" => ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close),
         "full" => { crate::input::TOGGLE_FULLSCREEN.store(true, Relaxed); ctx.request_repaint(); }
         "minimize" => ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(true)),
@@ -68,7 +67,6 @@ pub fn host(h: Arc<Host>, ctx: eframe::egui::Context) {
             "chat" => for s in sessions { s.chat(rest.into()); },
             "trust" => for s in sessions { let p = s.inner.lock().unwrap().perms; h.trust(&s, (rest == "1").then_some(p)); },
             "settings" => { SETTINGS.store(true, Relaxed); ctx.request_repaint(); }
-            "light" => ctx.set_theme(eframe::egui::Theme::Light),
             "stall" => STALL.store(rest == "1", Relaxed),
             "end" => h.end_all(),
             "copy" | "copyfile" | "copyimage" => copy(cmd, rest),

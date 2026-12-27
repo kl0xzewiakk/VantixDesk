@@ -3,7 +3,7 @@
 use crate::client::{Client, Command, Phase};
 use crate::input::{self, CATCH_KEYS, SEVERAL_SCREENS, SWITCH_SCREEN, TOGGLE_FULLSCREEN};
 use crate::net::{Input, Quality, ToHost};
-use crate::ui::{self, bold, muted, sign};
+use crate::ui::{self, bold, muted, sign, title};
 use eframe::egui::{self, Align2, Color32, PointerButton, Rect, RichText, ViewportCommand, pos2, vec2};
 use eframe::glow::{self, HasContext};
 use std::sync::atomic::Ordering::Relaxed;
@@ -77,7 +77,8 @@ impl eframe::App for Window {
             other => {
                 CATCH_KEYS.store(false, Relaxed);
                 if self.full { self.set_full(&ctx, false); }
-                egui::CentralPanel::default().show(ui, |ui| self.message(ui, &ctx, other));
+                ui::backdrop(ui);
+                egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(16)).show(ui, |ui| self.message(ui, &ctx, other));
             }
         }
     }
@@ -119,11 +120,11 @@ impl Window {
         let address = crate::net::format_address(self.client.address);
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.24);
-            ui.add(egui::Image::new(&self.logo).fit_to_exact_size(vec2(56.0, 56.0)));
+            ui.add(egui::Image::new(&self.logo).fit_to_exact_size(vec2(64.0, 64.0)));
             ui.add_space(14.0);
             match phase {
                 Phase::Waiting { password } => {
-                    ui.label(bold("Waiting for them to accept", 22.0));
+                    ui.label(title("Waiting for them to accept", 26.0));
                     ui.label(muted(format!("Someone at {address} has to accept in VantixDesk.")));
                     ui.add_space(8.0);
                     ui.spinner();
@@ -139,12 +140,12 @@ impl Window {
                             self.client.say(ToHost::Password(std::mem::take(&mut self.password)));
                         }
                         if let Some(locked) = locked {
-                            ui.label(RichText::new(if locked { "Too many wrong passwords. Wait 10 minutes, or ask them to accept." } else { "Wrong password." }).color(ui::danger(ui)));
+                            ui.label(RichText::new(if locked { "Too many wrong passwords. Wait 10 minutes, or ask them to accept." } else { "Wrong password." }).color(ui::DANGER));
                         }
                     }
                 }
                 Phase::Ended(why) => {
-                    ui.label(bold("Not connected", 22.0));
+                    ui.label(title("Not connected", 26.0));
                     ui.label(muted(why));
                     ui.add_space(12.0);
                     if ui::primary(ui, "Try again").clicked() {
@@ -154,7 +155,7 @@ impl Window {
                     if ui.button("Close").clicked() { ctx.send_viewport_cmd(ViewportCommand::Close); }
                 }
                 _ => {
-                    ui.label(bold(format!("Connecting to {address}"), 22.0));
+                    ui.label(title(format!("Connecting to {address}"), 26.0));
                     ui.add_space(8.0);
                     ui.spinner();
                 }
@@ -213,7 +214,7 @@ impl Window {
             egui::Panel::right("side").resizable(false).exact_size(300.0).frame(frame).show(ui, |ui| self.side_panel(ui));
         }
 
-        let picture = egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(15, 16, 23))).show(ui, |ui| {
+        let picture = egui::CentralPanel::default().frame(egui::Frame::new().fill(ui::INK)).show(ui, |ui| {
             let area = ui.available_rect_before_wrap();
             if let Some(p) = self.client.picture.lock().unwrap().take() {
                 self.screen.lock().unwrap().next = Some(p);

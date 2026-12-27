@@ -2,7 +2,7 @@
 use crate::config::{self, Config};
 use crate::host::{Host, Phase, Session, Status};
 use crate::net::{Perms, format_address, parse_address};
-use crate::ui::{self, bold, muted, sign};
+use crate::ui::{self, bold, muted, sign, title};
 use crate::{overlay, update};
 use eframe::egui::{self, RichText, ViewportCommand, vec2};
 use std::collections::HashMap;
@@ -165,15 +165,16 @@ impl eframe::App for Home {
         if std::mem::take(&mut self.first) && !self.visible { ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false)); }
         #[cfg(feature = "testing")]
         if crate::testing::SETTINGS.swap(false, SeqCst) { self.page = Page::Settings; }
-        egui::Panel::top("head").show_separator_line(false).show(ui, |ui| {
-            ui.add_space(12.0);
+        ui::backdrop(ui);
+        egui::Panel::top("head").show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
+            ui.add_space(16.0);
             ui::column(ui, |ui| ui.horizontal(|ui| {
                 if self.page == Page::Settings {
                     if ui::icon_button(ui, sign::BACK, "Back", false).clicked() { self.page = Page::Home; }
-                    ui.label(bold("Settings", 19.0));
+                    ui.label(title("Settings", 22.0));
                 } else {
-                    ui.add(egui::Image::new(&self.logo).fit_to_exact_size(vec2(30.0, 30.0)));
-                    ui.label(bold("VantixDesk", 19.0));
+                    ui.add(egui::Image::new(&self.logo).fit_to_exact_size(vec2(32.0, 32.0)));
+                    ui::name(ui, 22.0);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if self.page == Page::Home && ui::icon_button(ui, sign::SETTINGS, "Settings", false).clicked() {
@@ -182,18 +183,18 @@ impl eframe::App for Home {
                         self.startup = crate::startup::state();
                     }
                     let (text, colour) = match *self.host.status.lock().unwrap() {
-                        Status::Online => ("Ready", ui::good(ui)),
+                        Status::Online => ("Ready", ui::GOOD),
                         Status::Starting => ("Connecting…", ui.visuals().weak_text_color()),
-                        Status::Offline => ("No internet, trying again…", ui::danger(ui)),
+                        Status::Offline => ("No internet, trying again…", ui::DANGER),
                     };
                     ui.label(muted(text).size(13.0));
                     let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), egui::Sense::hover());
                     ui.painter().circle_filled(dot.center(), 4.0, colour);
                 });
             }));
-            ui.add_space(10.0);
+            ui.add_space(12.0);
         });
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(ui.visuals().panel_fill)).show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| ui::column(ui, |ui| {
                 ui.add_space(4.0);
                 if let update::Status::Ready(v) = self.updates.status.lock().unwrap().clone() {
@@ -251,9 +252,9 @@ impl Home {
         let end = |why: &'static str| { let (h, id) = (self.host.clone(), s.id); std::thread::spawn(move || h.end(id, why)); };
         ui::card(ui, phase == Phase::Asking, |ui| {
             if phase == Phase::Asking {
-                ui.label(bold(format!("{} wants to connect", s.name), 19.0));
+                ui.label(title(format!("{} wants to connect", s.name), 20.0));
                 ui.label(muted("They will see this screen. Names can be faked, so check that this is their address:"));
-                ui.label(bold(format_address(s.address), 26.0));
+                ui.label(title(format_address(s.address), 28.0));
                 ui::divider(ui);
                 perm_boxes(ui, self.asking.entry(s.id).or_insert(Perms::WATCH));
                 ui::divider(ui);
@@ -324,10 +325,10 @@ impl Home {
                     ui.set_min_height(92.0);
                     let (address, incoming) = { let c = self.host.config.lock().unwrap(); (c.address, c.allow_incoming) };
                     let text = format_address(address);
-                    ui.label(bold("Your address", 13.0).weak());
+                    ui.label(muted("Your address"));
                     ui.horizontal(|ui| {
                         ui.set_min_height(42.0);
-                        ui.label(bold(&text, 28.0));
+                        ui.label(title(&text, 28.0));
                         let now = ui.input(|i| i.time);
                         let copied = now < self.copied;
                         if ui::icon_button(ui, if copied { sign::DONE } else { sign::COPY }, if copied { "Copied" } else { "Copy address" }, false).clicked() {
@@ -340,7 +341,7 @@ impl Home {
                 });
                 ui::card(&mut c[1], false, |ui| {
                     ui.set_min_height(92.0);
-                    ui.label(bold("Connect to", 13.0).weak());
+                    ui.label(muted("Connect to"));
                     ui.horizontal(|ui| {
                         ui.set_min_height(42.0);
                         let width = (ui.available_width() - 96.0).max(100.0);
@@ -348,8 +349,8 @@ impl Home {
                         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         if ui::primary(ui, "Connect").clicked() || enter { let a = parse_address(&self.to); self.connect(a); }
                     });
-                    if !self.error.is_empty() { ui.small(RichText::new(&self.error).color(ui::danger(ui))); }
-                    else { ui.small(muted("They accept, or you use their access password.")); }
+                    if !self.error.is_empty() { ui.small(RichText::new(&self.error).color(ui::DANGER)); }
+                    else { ui.small(muted("They accept, or you use a password.")); }
                 });
             });
         });
@@ -363,7 +364,7 @@ impl Home {
             ui.add_space(12.0);
             ui::heading(ui, "Recent");
             let (mut go, mut forget) = (None, None);
-            egui::Frame::new().fill(ui.visuals().window_fill).stroke(ui.visuals().widgets.noninteractive.bg_stroke).corner_radius(14).inner_margin(8).show(ui, |ui| {
+            egui::Frame::new().fill(ui.visuals().window_fill).stroke(ui.visuals().widgets.noninteractive.bg_stroke).corner_radius(16).inner_margin(8).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 for r in &self.recents {
                     let (open, gone) = ui.push_id(r.address, |ui| ui::row(ui, &r.name, &format_address(r.address), "Forget", true)).inner;
@@ -400,7 +401,7 @@ impl Home {
                 self.startup_error.clear();
                 if let Err(e) = crate::startup::set(self.startup) { self.startup_error = format!("{e:#}"); self.startup = before; }
             }
-            if !self.startup_error.is_empty() { ui.label(RichText::new(&self.startup_error).color(ui::danger(ui))); }
+            if !self.startup_error.is_empty() { ui.label(RichText::new(&self.startup_error).color(ui::DANGER)); }
         });
         ui::section(ui, "Accepted automatically", |ui| {
             if c.trusted.is_empty() {
@@ -451,7 +452,7 @@ impl Home {
                 });
             });
         });
-        ui.vertical_centered(|ui| ui.small(muted(format!("VantixDesk {}  ·  Free software, MIT licence", update::VERSION))));
+        ui.vertical_centered(|ui| ui.small(muted(format!("VantixDesk {}  ·  Free software, MIT licence  ·  Font: Archivo (OFL)", update::VERSION))));
         if changed {
             if let Err(e) = c.save() { self.note = format!("Settings can’t be saved: {e:#}"); }
             *self.host.config.lock().unwrap() = c;
