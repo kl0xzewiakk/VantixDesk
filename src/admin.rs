@@ -72,10 +72,33 @@ pub fn shared<R>(f: impl FnOnce(Option<*const SECURITY_ATTRIBUTES>) -> R) -> R {
     f(ok.then_some(&sa as *const _)) // the few bytes of `sd` stay for the life of the program
 }
 
+/// Identifies the Windows user.
+pub fn user_sid() -> Result<String> {
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
+        let mut buf = [0u64; 32]; // aligned for the structure inside
+        let mut len = 0;
+        let r = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr().cast()), size_of_val(&buf) as u32, &mut len);
+        let _ = CloseHandle(token);
+        r?;
+        let mut text = windows::core::PWSTR::null();
+        ConvertSidToStringSidW((*(buf.as_ptr() as *const TOKEN_USER)).User.Sid, &mut text)?;
+        let s = text.to_string();
+        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+        Ok(s?)
+    }
+}
+
 /// Windows asks for confirmation. On a yes, the new copy takes over once this one has ended.
 pub fn restart() -> Result<()> {
+    elevated("--updated")
+}
+/// Starts another copy as administrator. Windows asks for confirmation.
+pub fn elevated(args: &str) -> Result<()> {
     let exe = HSTRING::from(std::env::current_exe()?.as_os_str());
-    let r = unsafe { ShellExecuteW(None, w!("runas"), &exe, w!("--updated"), None, SW_SHOWNORMAL) };
+    let r = unsafe { ShellExecuteW(None, w!("runas"), &exe, &HSTRING::from(args), None, SW_SHOWNORMAL) };
     anyhow::ensure!(r.0 as isize > 32, "Windows did not allow it.");
     Ok(())
 }

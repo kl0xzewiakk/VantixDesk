@@ -28,7 +28,29 @@
     }
 
     # Replace a copy that may be running.
-    Get-Process peerdesk -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+    Get-Process peerdesk -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force -ErrorAction SilentlyContinue
+    if (-not $env:PEERDESK_INSTALL_TO) {
+        Start-Sleep -Milliseconds 500
+        $session = (Get-Process -Id $PID).SessionId
+        if (Get-Process peerdesk -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }) {
+            # It runs as administrator, so only an administrator can close it. The copy
+            # in Program Files, if there is one, is replaced at the same time.
+            $code = @"
+`$ErrorActionPreference = 'Stop'
+Get-Process peerdesk -ErrorAction SilentlyContinue | Where-Object { `$_.SessionId -eq $session } | Stop-Process -Force
+Start-Sleep 1
+`$to = Join-Path `$env:ProgramFiles 'PeerDesk\peerdesk.exe'
+if (Test-Path `$to) {
+    `$tmp = Join-Path `$env:ProgramFiles 'PeerDesk\peerdesk.new.exe'
+    Copy-Item -LiteralPath '$($new -replace "'", "''")' `$tmp -Force
+    if ((Get-FileHash `$tmp -Algorithm SHA256).Hash -eq '$($latest.sha256 -replace '[^0-9a-fA-F]', '')') { Move-Item `$tmp `$to -Force } else { Remove-Item `$tmp }
+}
+"@
+            Write-Host 'PeerDesk is running as administrator. Please click Yes, so it can be closed and updated.'
+            try { Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) }
+            catch { throw 'PeerDesk is still running. Quit it with its icon next to the clock, then run the command again.' }
+        }
+    }
     for ($i = 0; ; $i++) {
         try { Move-Item $new $exe -Force; break }
         catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 250 }
@@ -46,6 +68,8 @@
 
         # Settings and received files are kept.
         @"
+`$a = Join-Path `$env:ProgramFiles 'PeerDesk\uninstall-admin.ps1'
+if (Test-Path `$a) { Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File ``"`$a``"" }
 Get-Process peerdesk -ErrorAction SilentlyContinue | Where-Object { `$_.Path -eq '$($exe -replace "'", "''")' } | Stop-Process -Force
 Start-Sleep 1
 Remove-Item -LiteralPath '$($link -replace "'", "''")' -Force -ErrorAction SilentlyContinue

@@ -56,7 +56,7 @@ pub fn run(hidden: bool, show_requested: impl Fn(Box<dyn Fn() + Send>)) -> anyho
         if update::available() { handle.spawn(updates.clone().run(host.clone())); }
         #[cfg(feature = "testing")]
         crate::testing::host(host.clone(), cc.egui_ctx.clone());
-        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), always: Default::default(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::enabled(), focused: false, first: true }))
+        Ok(Box::new(Home { host, updates, _tray: tray, to: String::new(), error: String::new(), page: Page::Home, children: vec![], drafts: HashMap::new(), asking: HashMap::new(), always: Default::default(), password: String::new(), note: String::new(), name: None, recents: config::recents(), copied: 0.0, visible: !hidden, startup: crate::startup::enabled(), startup_error: String::new(), focused: false, first: true }))
     }));
     rt.shutdown_timeout(Duration::from_secs(1));
     r.map_err(|e| anyhow::anyhow!("the window could not be opened: {e}"))
@@ -115,6 +115,7 @@ struct Home {
     copied: f64,
     visible: bool,
     startup: bool,
+    startup_error: String,
     focused: bool,
     first: bool,
 }
@@ -349,7 +350,13 @@ impl Home {
                 if ui.add(egui::TextEdit::singleline(text).char_limit(40).desired_width(260.0).margin(vec2(8.0, 6.0))).lost_focus() && !text.trim().is_empty() && *text != c.name { c.name = text.trim().into(); changed = true; }
             });
             changed |= ui.checkbox(&mut c.allow_incoming, "Let others ask to connect to this computer").changed();
-            if ui.checkbox(&mut self.startup, "Start with Windows, in the background").changed() && let Err(e) = crate::startup::set(self.startup) { self.note = format!("{e:#}"); self.startup = crate::startup::enabled(); }
+            let admin = crate::admin::is_admin() || crate::admin::available();
+            if ui.checkbox(&mut self.startup, if admin { "Always run as administrator, and start with Windows" } else { "Start with Windows, in the background" }).changed() {
+                self.startup_error.clear();
+                if let Err(e) = crate::startup::set(self.startup) { self.startup_error = format!("{e:#}"); self.startup = !self.startup; }
+            }
+            if admin { ui.label(muted("Then Windows doesn’t ask each time you open PeerDesk, and it is ready after a restart as soon as you sign in.")); }
+            if !self.startup_error.is_empty() { ui.label(RichText::new(&self.startup_error).color(ui::danger(ui))); }
         });
         ui::card(ui, false, |ui| {
             ui.label(bold("Accepted automatically", 15.0));

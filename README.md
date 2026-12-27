@@ -10,7 +10,7 @@ Open PowerShell, paste this and press Enter:
 irm https://github.com/kl0xzewiakk/peerdesk/releases/latest/download/install.ps1 | iex
 ```
 
-It installs for the current user and opens PeerDesk. PeerDesk asks to run as administrator, so that a remote mouse also works in Task Manager and similar windows. If you say no, everything else still works. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
+It installs for the current user and opens PeerDesk. PeerDesk asks to run as administrator, so that a remote mouse also works in Task Manager and similar windows. If you say no, everything else still works. To be asked only once, turn on **Always run as administrator, and start with Windows** in Settings. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
 
 ## Use
 
@@ -30,7 +30,7 @@ From a terminal: `& "$env:LOCALAPPDATA\Programs\PeerDesk\peerdesk.exe" connect 1
 
 If the connection drops, the session window reconnects by itself for up to an hour, without asking again. While the other computer is overloaded, for example by a benchmark, the picture may pause but the session stays.
 
-To let a computer in without accepting every time, tick **Always accept this computer** when it connects. It gets the permissions ticked at that moment. The list is in Settings. Turn on "Start with Windows" there too, if it should work after a restart.
+To let a computer in without accepting every time, tick **Always accept this computer** when it connects. It gets the permissions ticked at that moment. The list is in Settings. Turn on "Always run as administrator, and start with Windows" there too, if it should work after a restart.
 
 Your address stays the same when you close and reopen PeerDesk. Computers you connected to are listed under Recent; one click calls them again.
 
@@ -41,6 +41,7 @@ The access password also only allows watching. For your own PCs, turn on mouse a
 - Windows 10 and 11, 64-bit.
 - During an administrator (UAC) prompt or on the lock screen the picture pauses and can't be controlled. Programs running as administrator, Task Manager for example, ignore remote input unless PeerDesk runs as administrator there. Files can't be dropped on a session window that runs as administrator; use **Send file**. Ctrl+Alt+Del can't be sent.
 - PeerDesk runs after someone signs in to Windows. It is not a system service.
+- "Always run as administrator" uses a scheduled task and a copy in Program Files, where other programs can't tamper with it.
 - Both computers need internet access to find each other, even in the same network.
 - Version 0.3 can't connect to the older Electron versions 0.1 and 0.2.
 

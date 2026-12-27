@@ -59,6 +59,8 @@ fn main() {
             Some(a) => viewer::run(a),
             None => Err(anyhow::anyhow!("Usage: peerdesk connect <10-digit address>")),
         },
+        // Started by the settings page, as administrator.
+        Some("--startup") => startup::apply(args.get(1).is_some_and(|a| a == "on")),
         None | Some("--hidden" | "--updated") => main_window(&args),
         Some(other) => Err(anyhow::anyhow!("Unknown option {other}.\n\npeerdesk\npeerdesk --hidden\npeerdesk connect <address>")),
     };
@@ -82,6 +84,19 @@ fn main_window(args: &[String]) -> anyhow::Result<()> {
         // Runs as administrator if the person here agrees, or Task Manager and similar
         // windows would ignore a remote mouse. Not when started with Windows: no questions then.
         if args.is_empty() && !cfg!(feature = "testing") && GetLastError() != ERROR_ALREADY_EXISTS && !admin::is_admin() && admin::available() {
+            // Without a question, if "start with Windows" is on.
+            if startup::run_task() {
+                SetEvent(show)?; // the new copy starts hidden, and finds this
+                while started.elapsed() < Duration::from_secs(15) {
+                    std::thread::sleep(Duration::from_millis(200));
+                    if let Ok(m) = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(format!("PeerDeskRunning-{id:x}"))) {
+                        let _ = CloseHandle(m);
+                        return Ok(());
+                    }
+                }
+                let _ = ResetEvent(show);
+                log("the task did not start PeerDesk");
+            }
             match admin::restart() {
                 Ok(()) => return Ok(()),
                 Err(_) => log("running without administrator rights"),
@@ -98,6 +113,7 @@ fn main_window(args: &[String]) -> anyhow::Result<()> {
             std::thread::sleep(Duration::from_millis(100)); // the old version is closing
         }
         update::clean_up();
+        if !cfg!(feature = "testing") { std::thread::spawn(startup::upgrade); }
         let show = show.0 as isize;
         app::run(args.iter().any(|a| a == "--hidden"), move |f| {
             std::thread::spawn(move || loop {
