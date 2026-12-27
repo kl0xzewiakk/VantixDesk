@@ -13,6 +13,9 @@ use std::sync::atomic::Ordering::Relaxed;
 /// Stands for a graphics card that is completely taken: no pictures, no signs of life from there.
 pub static STALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Opens the settings page.
+pub static SETTINGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn lines(mut f: impl FnMut(&str, &str) + Send + 'static) {
     std::thread::spawn(move || {
         for l in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -35,6 +38,7 @@ pub fn viewer(c: Arc<Client>, ctx: eframe::egui::Context) {
         "approve" => { let ids: Vec<u64> = c.transfers.list.lock().unwrap().iter().map(|t| t.id).collect(); for i in ids { c.transfers.answer(i, true); } }
         "copy" | "copyfile" | "copyimage" => copy(cmd, rest),
         "shot" => shot(&ctx, rest),
+        "light" => ctx.set_theme(eframe::egui::Theme::Light),
         "close" => ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close),
         "full" => { crate::input::TOGGLE_FULLSCREEN.store(true, Relaxed); ctx.request_repaint(); }
         "minimize" => ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(true)),
@@ -63,6 +67,8 @@ pub fn host(h: Arc<Host>, ctx: eframe::egui::Context) {
             "clipboard" => for s in sessions { let mut p = s.inner.lock().unwrap().perms; p.clipboard = rest == "1"; s.set_perms(p); },
             "chat" => for s in sessions { s.chat(rest.into()); },
             "trust" => for s in sessions { let p = s.inner.lock().unwrap().perms; h.trust(&s, (rest == "1").then_some(p)); },
+            "settings" => { SETTINGS.store(true, Relaxed); ctx.request_repaint(); }
+            "light" => ctx.set_theme(eframe::egui::Theme::Light),
             "stall" => STALL.store(rest == "1", Relaxed),
             "end" => h.end_all(),
             "copy" | "copyfile" | "copyimage" => copy(cmd, rest),

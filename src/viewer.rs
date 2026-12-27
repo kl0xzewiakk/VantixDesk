@@ -3,7 +3,7 @@
 use crate::client::{Client, Command, Phase};
 use crate::input::{self, CATCH_KEYS, SEVERAL_SCREENS, SWITCH_SCREEN, TOGGLE_FULLSCREEN};
 use crate::net::{Input, Quality, ToHost};
-use crate::ui::{self, bold, muted};
+use crate::ui::{self, bold, muted, sign};
 use eframe::egui::{self, Align2, Color32, PointerButton, Rect, RichText, ViewportCommand, pos2, vec2};
 use eframe::glow::{self, HasContext};
 use std::sync::atomic::Ordering::Relaxed;
@@ -30,7 +30,7 @@ pub fn run(address: u64) -> anyhow::Result<()> {
         crate::testing::viewer(client.clone(), cc.egui_ctx.clone());
         let gl = cc.gl.clone().ok_or("no OpenGL")?;
         let screen = Screen::new(&gl).map_err(|e| e.to_string())?;
-        Ok(Box::new(Window { client, screen: Arc::new(Mutex::new(screen)), cursor: None, focus: true, side: false, full: false, bar_until: 0.0, actual: false, draft: String::new(), password: String::new(), seen: (0, 0), pressed: vec![], title: String::new(), first: true, switched: -9.0 }))
+        Ok(Box::new(Window { client, screen: Arc::new(Mutex::new(screen)), cursor: None, focus: true, side: false, full: false, bar_until: 0.0, actual: false, draft: String::new(), password: String::new(), seen: (0, 0), pressed: vec![], title: String::new(), first: true, switched: -9.0, logo: ui::logo(&cc.egui_ctx) }))
     })).map_err(|e| anyhow::anyhow!("the window could not be opened: {e}"))
 }
 
@@ -52,6 +52,7 @@ struct Window {
     first: bool,
     /// When the screen was last switched, to show its number for a moment.
     switched: f64,
+    logo: egui::TextureHandle,
 }
 
 fn step(at: usize, by: i32, count: usize) -> usize {
@@ -117,7 +118,9 @@ impl Window {
     fn message(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, phase: Phase) {
         let address = crate::net::format_address(self.client.address);
         ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.28);
+            ui.add_space(ui.available_height() * 0.24);
+            ui.add(egui::Image::new(&self.logo).fit_to_exact_size(vec2(56.0, 56.0)));
+            ui.add_space(14.0);
             match phase {
                 Phase::Waiting { password } => {
                     ui.label(bold("Waiting for them to accept", 22.0));
@@ -126,9 +129,9 @@ impl Window {
                     ui.spinner();
                     if password {
                         ui.add_space(16.0);
-                        ui.label("Or use the access password of that computer:");
+                        ui.label(muted("Or use the access password of that computer:"));
                         let locked = self.client.state.lock().unwrap().password_error;
-                        let r = ui.add(egui::TextEdit::singleline(&mut self.password).password(true).desired_width(260.0).margin(vec2(8.0, 6.0)));
+                        let r = ui.add(ui::field(&mut self.password, "Access password").password(true).desired_width(240.0));
                         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         let go = ui.add_enabled_ui(locked != Some(true), |ui| ui::primary(ui, "Connect").clicked()).inner;
                         if (go || enter) && !self.password.is_empty() && locked != Some(true) {
@@ -206,10 +209,11 @@ impl Window {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
         if self.side {
-            egui::Panel::right("side").resizable(false).exact_size(300.0).show(ui, |ui| self.side_panel(ui));
+            let frame = egui::Frame::new().fill(ui.visuals().window_fill).inner_margin(egui::Margin::symmetric(14, 6));
+            egui::Panel::right("side").resizable(false).exact_size(300.0).frame(frame).show(ui, |ui| self.side_panel(ui));
         }
 
-        let picture = egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(18, 22, 28))).show(ui, |ui| {
+        let picture = egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(15, 16, 23))).show(ui, |ui| {
             let area = ui.available_rect_before_wrap();
             if let Some(p) = self.client.picture.lock().unwrap().take() {
                 self.screen.lock().unwrap().next = Some(p);
@@ -281,42 +285,53 @@ impl Window {
             };
             ui.label(bold(&self.title, 14.5));
             ui.small(muted(stats));
-            if !perms.control { ui.small(RichText::new("View only").color(ui::accent(ui))); }
+            if !perms.control {
+                egui::Frame::new().fill(ui.visuals().selection.bg_fill).corner_radius(8).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| ui.small("View only"));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 if ui::danger_button(ui, "Disconnect").clicked() { ctx.send_viewport_cmd(ViewportCommand::Close); }
-                if ui.button(if self.full { "Exit full screen" } else { "Full screen" }).on_hover_text("Ctrl+Alt+Enter").clicked() { self.set_full(ctx, !self.full); self.focus = true; }
-                if ui.selectable_label(self.side, "Chat & files").clicked() { self.side = !self.side; self.focus = !self.side; }
-                if ui.add_enabled(perms.files, egui::Button::new("Send file")).clicked() {
+                ui.add_space(4.0);
+                if ui::icon_button(ui, if self.full { sign::WINDOW } else { sign::FULL }, if self.full { "Exit full screen (Ctrl+Alt+Enter)" } else { "Full screen (Ctrl+Alt+Enter)" }, false).clicked() { self.set_full(ctx, !self.full); self.focus = true; }
+                let r = ui::icon_button(ui, sign::SETTINGS, "Picture", false);
+                let before = quality;
+                open |= egui::Popup::menu(&r).show(|ui| {
+                    ui.set_min_width(170.0);
+                    ui.small(muted("Quality"));
+                    ui.selectable_value(&mut quality, Quality::Sharp, "Best quality");
+                    ui.selectable_value(&mut quality, Quality::Balanced, "Balanced");
+                    ui.selectable_value(&mut quality, Quality::Slow, "Slow network");
+                    ui.separator();
+                    ui.small(muted("Size"));
+                    ui.selectable_value(&mut self.actual, false, "Fit window");
+                    ui.selectable_value(&mut self.actual, true, "Actual size");
+                }).is_some();
+                if quality != before { self.client.say(ToHost::Quality(quality)); }
+                if ui::icon_button(ui, sign::CHAT, "Chat and files", self.side).clicked() { self.side = !self.side; self.focus = !self.side; }
+                if ui.add_enabled_ui(perms.files, |ui| ui::icon_button(ui, sign::ATTACH, "Send file", false).clicked()).inner {
                     let c = self.client.clone();
                     std::thread::spawn(move || for p in rfd::FileDialog::new().set_title("Send files").pick_files().unwrap_or_default() {
                         let _ = c.commands.send(Command::File(p));
                     });
                 }
-                if ui.add_enabled(perms.audio, egui::Button::new(if audio { "Mute" } else { "Hear sound" })).clicked() { self.client.say(ToHost::Audio(!audio)); }
-                if ui.button(if self.actual { "Fit window" } else { "Actual size" }).clicked() { self.actual = !self.actual; }
-                let r = ui.add_enabled_ui(perms.control, |ui| ui.menu_button("Send keys", |ui| {
+                let r = ui.add_enabled_ui(perms.control, |ui| ui::icon_button(ui, sign::KEYBOARD, "Send keys", false)).inner;
+                open |= egui::Popup::menu(&r).show(|ui| {
+                    ui.set_min_width(210.0);
                     for (label, keys) in [("Windows key", &[0xe05bu16][..]), ("Alt+Tab", &[0x38, 0x0f]), ("Alt+F4", &[0x38, 0x3e]), ("Show desktop (Win+D)", &[0xe05b, 0x20]), ("Task Manager (Ctrl+Shift+Esc)", &[0x1d, 0x2a, 0x01])] {
-                        if ui.button(label).clicked() {
+                        if ui.selectable_label(false, label).clicked() {
                             for k in keys { let _ = self.client.commands.send(Command::Key(*k, true)); }
                             for k in keys.iter().rev() { let _ = self.client.commands.send(Command::Key(*k, false)); }
                             ui.close();
                         }
                     }
-                })).inner;
-                open |= r.inner.is_some();
-                let before = quality;
-                let r = egui::ComboBox::from_id_salt("quality").width(120.0).selected_text(match quality { Quality::Sharp => "Best quality", Quality::Balanced => "Balanced", Quality::Slow => "Slow network" }).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut quality, Quality::Sharp, "Best quality");
-                    ui.selectable_value(&mut quality, Quality::Balanced, "Balanced");
-                    ui.selectable_value(&mut quality, Quality::Slow, "Slow network");
-                });
-                open |= r.inner.is_some();
-                if quality != before { self.client.say(ToHost::Quality(quality)); }
+                }).is_some();
+                if ui.add_enabled_ui(perms.audio, |ui| ui::icon_button(ui, if audio { sign::SOUND } else { sign::MUTED }, if audio { "Mute" } else { "Hear sound" }, false).clicked()).inner { self.client.say(ToHost::Audio(!audio)); }
                 if displays.len() > 1 {
+                    ui.add_space(6.0);
                     let at = displays.iter().position(|d| d.id == display).unwrap_or(0);
                     // One click each. Laid out from the right, so the last one comes first.
                     for (i, d) in displays.iter().enumerate().rev() {
-                        if ui.selectable_label(i == at, format!(" {} ", i + 1)).on_hover_text(format!("Screen {} ({}x{})\nCtrl+Alt+Left / Right", i + 1, d.width, d.height)).clicked() {
+                        if ui.selectable_label(i == at, format!("{}", i + 1)).on_hover_text(format!("Screen {} ({}x{})\nCtrl+Alt+Left / Right", i + 1, d.width, d.height)).clicked() {
                             self.show_screen(ctx, i);
                             self.focus = true;
                         }
@@ -325,7 +340,6 @@ impl Window {
                 }
             });
         });
-        ui.add_space(4.0);
         open
     }
 
@@ -333,7 +347,7 @@ impl Window {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.label(bold("Files", 15.0));
-            if ui.small_button("Open folder").clicked() { crate::open_downloads(); }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if ui::icon_button(ui, sign::FOLDER, "Open received files", false).clicked() { crate::open_downloads(); });
         });
         let half = ui.available_height() * 0.45;
         egui::ScrollArea::vertical().id_salt("files").max_height(half).show(ui, |ui| ui::transfers(ui, &self.client.transfers, &self.title));
@@ -342,7 +356,7 @@ impl Window {
         ui.label(bold("Chat", 15.0));
         let lines = self.client.state.lock().unwrap().chat.clone();
         let height = (ui.available_height() - 48.0).max(40.0);
-        if let Some(t) = ui::chat(ui, &lines, &mut self.draft, &self.title, height) { self.client.say(ToHost::Chat(t)); }
+        if let Some(t) = ui::chat(ui, &lines, &mut self.draft, &self.title, height, |_| {}) { self.client.say(ToHost::Chat(t)); }
     }
 
     fn pointer(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, area: Rect, rect: Rect, control: bool, focused: bool) {

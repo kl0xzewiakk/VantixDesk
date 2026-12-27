@@ -15,13 +15,13 @@ Open PowerShell, paste this and press Enter:
 irm https://github.com/kl0xzewiakk/VantixDesk/releases/latest/download/install.ps1 | iex
 ```
 
-It installs for the current user and opens VantixDesk. VantixDesk asks to run as administrator, so that a remote mouse also works in Task Manager and similar windows. If you say no, everything else still works. To be asked only once, turn on **Run as administrator, without asking each time** in Settings. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
+It installs for the current user and opens VantixDesk. VantixDesk asks to run as administrator, so that a remote mouse also works in Task Manager and similar windows. If you say no, everything else still works. To be asked only once, turn on **Run as administrator** in Settings. Remove it under Settings > Apps. The program isn't code-signed, so Windows or an antivirus program may warn about it.
 
 ## Use
 
 1. Both people open VantixDesk. Each computer has a 10-digit address.
 2. Type the other computer's address and press **Connect**.
-3. The other person checks your address, and accepts. You can only watch, unless they tick "Use my mouse and keyboard".
+3. The other person checks your address, and accepts. You can only watch, unless they turn on "Use my mouse and keyboard".
 
 From a terminal: `& "$env:LOCALAPPDATA\Programs\VantixDesk\vantixdesk.exe" connect 1234567890`
 
@@ -30,12 +30,12 @@ From a terminal: `& "$env:LOCALAPPDATA\Programs\VantixDesk\vantixdesk.exe" conne
 | Picture | Full resolution, up to 60 fps, H.264 on the graphics card where there is one |
 | Keyboard | Including the Windows key, Alt+Tab and AltGr. Full screen: Ctrl+Alt+Enter. Next or previous screen of the other PC: Ctrl+Alt+Right / Left |
 | Copy and paste | Text, formatted text, pictures and files up to 500 MB, both ways |
-| Files | Drop them on the picture, or press **Send file**. Zip folders first |
+| Files | Drop them on the picture, or press the paper clip (**Send file**). Zip folders first |
 | Also | Several screens, sound, chat, access password for your own PCs, start with Windows |
 
 If the connection drops, the session window reconnects by itself for up to an hour, without asking again. While the other computer is overloaded, for example by a benchmark, the picture may pause but the session stays.
 
-To let a computer in without accepting every time, tick **Always accept this computer** when it connects. It gets the permissions ticked at that moment. The list is in Settings. Turn on "Start with Windows" there too, if it should work after a restart.
+To let a computer in without accepting every time, turn on **Always accept this computer** when it connects. It gets the permissions that are on at that moment. The list is in Settings. Turn on "Start with Windows" there too, if it should work after a restart.
 
 Your address stays the same when you close and reopen VantixDesk. Computers you connected to are listed under Recent; one click calls them again.
 
@@ -55,7 +55,7 @@ The access password also only allows watching. For your own PCs, turn on mouse a
 - Everything between the two computers is encrypted end to end ([iroh](https://www.iroh.computer), QUIC with TLS 1.3).
 - An address is derived from the computer's cryptographic key and is checked on connecting, so another computer can't simply claim it. With 10 digits, finding a second key for one address takes enormous computing effort, but is not impossible.
 - VantixDesk uses the public servers run by n0, the makers of iroh, to find computers and help them connect. These see IP addresses and public keys. When no direct connection is possible they pass on the data, which they can't read. They come without a service guarantee.
-- A green bar is shown on the controlled computer for the whole session, with a Disconnect button.
+- A purple bar is shown on the controlled computer for the whole session, with a Disconnect button.
 - Computers on the "always accept" list are recognised by their cryptographic key, not by name. Whoever uses such a computer can connect at any time, so keep the list short.
 - Five wrong access passwords block that caller for 10 minutes.
 - This project has had no independent security audit.

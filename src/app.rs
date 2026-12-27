@@ -2,7 +2,7 @@
 use crate::config::{self, Config};
 use crate::host::{Host, Phase, Session, Status};
 use crate::net::{Perms, format_address, parse_address};
-use crate::ui::{self, bold, muted};
+use crate::ui::{self, bold, muted, sign};
 use crate::{overlay, update};
 use eframe::egui::{self, RichText, ViewportCommand, vec2};
 use std::collections::HashMap;
@@ -163,60 +163,73 @@ impl eframe::App for Home {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         // The window library shows every window after its first picture, even one that should start hidden.
         if std::mem::take(&mut self.first) && !self.visible { ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false)); }
+        #[cfg(feature = "testing")]
+        if crate::testing::SETTINGS.swap(false, SeqCst) { self.page = Page::Settings; }
         egui::Panel::top("head").show_separator_line(false).show(ui, |ui| {
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(30.0, 30.0)));
-                ui.label(bold("VantixDesk", 18.0));
+            ui.add_space(12.0);
+            ui::column(ui, |ui| ui.horizontal(|ui| {
+                if self.page == Page::Settings {
+                    if ui::icon_button(ui, sign::BACK, "Back", false).clicked() { self.page = Page::Home; }
+                    ui.label(bold("Settings", 19.0));
+                } else {
+                    ui.add(egui::Image::new(&self.logo).fit_to_exact_size(vec2(30.0, 30.0)));
+                    ui.label(bold("VantixDesk", 19.0));
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_space(12.0);
-                    let to = if self.page == Page::Home { "Settings" } else { "Back" };
-                    if ui.button(to).clicked() {
-                        self.page = if self.page == Page::Home { Page::Settings } else { Page::Home };
+                    if self.page == Page::Home && ui::icon_button(ui, sign::SETTINGS, "Settings", false).clicked() {
+                        self.page = Page::Settings;
                         self.note.clear();
                         self.startup = crate::startup::state();
                     }
                     let (text, colour) = match *self.host.status.lock().unwrap() {
-                        Status::Online => ("● Ready", ui::accent(ui)),
-                        Status::Starting => ("● Connecting…", ui.visuals().weak_text_color()),
-                        Status::Offline => ("● No internet connection. Trying again…", ui::danger(ui)),
+                        Status::Online => ("Ready", ui::good(ui)),
+                        Status::Starting => ("Connecting…", ui.visuals().weak_text_color()),
+                        Status::Offline => ("No internet, trying again…", ui::danger(ui)),
                     };
-                    ui.label(RichText::new(text).color(colour));
+                    ui.label(muted(text).size(13.0));
+                    let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 4.0, colour);
                 });
-            });
-            ui.add_space(6.0);
+            }));
+            ui.add_space(10.0);
         });
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-                    if let update::Status::Ready(v) = self.updates.status.lock().unwrap().clone() {
-                        ui::card(ui, false, |ui| ui.horizontal(|ui| {
-                            ui.label(format!("VantixDesk {v} is ready. It installs itself when nobody is using the app."));
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(ui.visuals().panel_fill)).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| ui::column(ui, |ui| {
+                ui.add_space(4.0);
+                if let update::Status::Ready(v) = self.updates.status.lock().unwrap().clone() {
+                    ui::card(ui, false, |ui| ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(bold(format!("Version {v} is ready"), 14.5));
+                            ui.small(muted("It installs itself when nobody is using the app."));
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui::primary(ui, "Restart now").clicked() { INSTALL.store(true, SeqCst); ui.ctx().request_repaint(); }
-                        }));
-                    }
-                    let sessions = self.host.sessions.lock().unwrap().clone();
-                    self.always.retain(|id| sessions.iter().any(|s| s.id == *id));
-                    self.asking.retain(|id, _| sessions.iter().any(|s| s.id == *id));
-                    self.drafts.retain(|id, _| sessions.iter().any(|s| s.id == *id));
-                    for s in &sessions { ui.push_id(s.id, |ui| self.session(ui, s)); }
-                    match self.page { Page::Home => self.home(ui), Page::Settings => self.settings(ui) }
-                });
-            });
+                        });
+                    }));
+                    ui.add_space(6.0);
+                }
+                let sessions = self.host.sessions.lock().unwrap().clone();
+                self.always.retain(|id| sessions.iter().any(|s| s.id == *id));
+                self.asking.retain(|id, _| sessions.iter().any(|s| s.id == *id));
+                self.drafts.retain(|id, _| sessions.iter().any(|s| s.id == *id));
+                for s in &sessions { ui.push_id(s.id, |ui| self.session(ui, s)); }
+                match self.page { Page::Home => self.home(ui), Page::Settings => self.settings(ui) }
+                ui.add_space(16.0);
+            }));
         });
     }
 }
 
 fn perm_boxes(ui: &mut egui::Ui, p: &mut Perms) -> bool {
     let before = *p;
-    egui::Grid::new("perms").num_columns(2).spacing([32.0, 4.0]).show(ui, |ui| {
-        ui.checkbox(&mut p.control, "Use my mouse and keyboard");
-        ui.checkbox(&mut p.clipboard, "Share what is copied");
-        ui.end_row();
-        ui.checkbox(&mut p.files, "Send files to this computer");
-        ui.checkbox(&mut p.audio, "Hear this computer");
-        ui.end_row();
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 28.0;
+        ui.columns(2, |c| {
+            ui::switch(&mut c[0], &mut p.control, "Use my mouse and keyboard", "");
+            ui::switch(&mut c[1], &mut p.clipboard, "Share what is copied", "");
+            ui::switch(&mut c[0], &mut p.files, "Send files to this computer", "");
+            ui::switch(&mut c[1], &mut p.audio, "Hear this computer", "");
+        });
     });
     before != *p
 }
@@ -238,16 +251,17 @@ impl Home {
         let end = |why: &'static str| { let (h, id) = (self.host.clone(), s.id); std::thread::spawn(move || h.end(id, why)); };
         ui::card(ui, phase == Phase::Asking, |ui| {
             if phase == Phase::Asking {
-                ui.label(bold(format!("{} wants to connect", s.name), 18.0));
+                ui.label(bold(format!("{} wants to connect", s.name), 19.0));
                 ui.label(muted("They will see this screen. Names can be faked, so check that this is their address:"));
-                ui.label(bold(format_address(s.address), 24.0));
-                ui.label("They can only watch, unless you allow the mouse and keyboard here. You can change this at any time.");
+                ui.label(bold(format_address(s.address), 26.0));
+                ui::divider(ui);
                 perm_boxes(ui, self.asking.entry(s.id).or_insert(Perms::WATCH));
+                ui::divider(ui);
                 let mut always = self.always.contains(&s.id);
-                if ui.checkbox(&mut always, "Always accept this computer, without asking").changed() {
+                if ui::switch(ui, &mut always, "Always accept this computer", "It can then connect at any time with these permissions, also when nobody is here. Only for people you fully trust.").changed() {
                     if always { self.always.insert(s.id); } else { self.always.remove(&s.id); }
                 }
-                if always { ui.label(muted("It can then connect at any time with what is ticked above, also when nobody is here. Only for people you fully trust.")); }
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if ui::primary(ui, "Accept").clicked() {
                         let perms = self.asking[&s.id];
@@ -258,16 +272,19 @@ impl Home {
                 });
                 return;
             }
-            ui.horizontal(|ui| {
-                ui.label(bold(if phase == Phase::Active { format!("{} is connected", s.name) } else { format!("{} lost the connection and may come back", s.name) }, 18.0));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if ui::danger_button(ui, "Disconnect").clicked() { end("The other side ended the session."); });
+            let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), egui::Sense::hover());
+            ui::person(ui, head.with_max_x(head.right() - 120.0), &s.name, if phase == Phase::Active { "Connected to this computer" } else { "Connection lost, may come back" });
+            ui.scope_builder(egui::UiBuilder::new().max_rect(head).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+                if ui::danger_button(ui, "Disconnect").clicked() { end("The other side ended the session."); }
             });
+            ui::divider(ui);
             let mut always = self.host.trusts(s);
             if perm_boxes(ui, &mut perms) {
                 s.set_perms(perms);
                 if always { self.host.trust(s, Some(perms)); }
             }
-            if ui.checkbox(&mut always, "Always accept this computer, without asking").on_hover_text("With the same permissions as now. You can change it here or in Settings.").changed() {
+            ui::divider(ui);
+            if ui::switch(ui, &mut always, "Always accept this computer", "Lets it in without asking, with the permissions above.").changed() {
                 self.host.trust(s, always.then_some(perms));
             }
             if perms.control && !crate::admin::is_admin() && crate::admin::available() {
@@ -278,47 +295,62 @@ impl Home {
                             Err(e) => self.error = format!("{e:#}"),
                         }
                     }
-                    ui.label(muted("Task Manager and similar windows ignore them otherwise. VantixDesk restarts, and they have to connect again."));
+                    ui.small(muted("Needed for Task Manager. VantixDesk restarts, and they have to connect again."));
                 });
             }
+            ui::divider(ui);
+            ui::transfers(ui, &s.transfers, &s.name);
             let draft = self.drafts.entry(s.id).or_default();
-            if let Some(t) = ui::chat(ui, &chat, draft, &s.name, 140.0) { s.chat(t); }
-            ui.horizontal(|ui| {
-                if ui.button("Send file").clicked() && let Some(conn) = s.inner.lock().unwrap().conn.clone() {
+            let sent = ui::chat(ui, &chat, draft, &s.name, 140.0, |ui| {
+                if ui::icon_button(ui, sign::ATTACH, "Send file", false).clicked() && let Some(conn) = s.inner.lock().unwrap().conn.clone() {
                     let (t, rt) = (s.transfers.clone(), tokio::runtime::Builder::new_current_thread().enable_all().build());
                     std::thread::spawn(move || if let Ok(rt) = rt {
                         for p in rfd::FileDialog::new().set_title("Send files").pick_files().unwrap_or_default() { rt.block_on(t.send(conn.clone(), p)); }
                     });
                 }
-                if ui.button("Open received files").clicked() { crate::open_downloads(); }
+                if ui::icon_button(ui, sign::FOLDER, "Open received files", false).clicked() { crate::open_downloads(); }
             });
-            ui::transfers(ui, &s.transfers, &s.name);
+            if let Some(t) = sent { s.chat(t); }
         });
-        ui.add_space(4.0);
+        ui.add_space(6.0);
     }
 
     fn home(&mut self, ui: &mut egui::Ui) {
-        ui.columns(2, |c| {
-            ui::card(&mut c[0], false, |ui| {
-                ui.label(bold("This computer", 15.0));
-                let (address, incoming) = { let c = self.host.config.lock().unwrap(); (c.address, c.allow_incoming) };
-                let text = format_address(address);
-                ui.label(bold(&text, 30.0));
-                let now = ui.input(|i| i.time);
-                if ui.button(if now < self.copied { "Copied" } else { "Copy address" }).clicked() {
-                    ui.ctx().copy_text(text);
-                    self.copied = now + 1.5;
-                    ui.ctx().request_repaint_after(Duration::from_millis(1600));
-                }
-                ui.label(muted(if incoming { "Give this address to someone you trust so they can ask to connect." } else { "Incoming connections are turned off in Settings." }));
-            });
-            ui::card(&mut c[1], false, |ui| {
-                ui.label(bold("Control another computer", 15.0));
-                let r = ui.add(egui::TextEdit::singleline(&mut self.to).hint_text("Their address").font(egui::FontId::proportional(22.0)).desired_width(f32::INFINITY).margin(vec2(10.0, 8.0)));
-                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui::primary(ui, "Connect").clicked() || enter { let a = parse_address(&self.to); self.connect(a); }
-                if !self.error.is_empty() { ui.label(RichText::new(&self.error).color(ui::danger(ui))); }
-                else { ui.label(muted("They have to accept, unless they chose to always accept this computer or you know their access password.")); }
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            ui.columns(2, |c| {
+                for c in c.iter_mut() { c.spacing_mut().item_spacing.x = 8.0; }
+                ui::card(&mut c[0], false, |ui| {
+                    ui.set_min_height(92.0);
+                    let (address, incoming) = { let c = self.host.config.lock().unwrap(); (c.address, c.allow_incoming) };
+                    let text = format_address(address);
+                    ui.label(bold("Your address", 13.0).weak());
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(42.0);
+                        ui.label(bold(&text, 28.0));
+                        let now = ui.input(|i| i.time);
+                        let copied = now < self.copied;
+                        if ui::icon_button(ui, if copied { sign::DONE } else { sign::COPY }, if copied { "Copied" } else { "Copy address" }, false).clicked() {
+                            ui.ctx().copy_text(text);
+                            self.copied = now + 1.5;
+                            ui.ctx().request_repaint_after(Duration::from_millis(1600));
+                        }
+                    });
+                    ui.small(muted(if incoming { "Give it only to people you trust." } else { "Incoming connections are turned off in Settings." }));
+                });
+                ui::card(&mut c[1], false, |ui| {
+                    ui.set_min_height(92.0);
+                    ui.label(bold("Connect to", 13.0).weak());
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(42.0);
+                        let width = (ui.available_width() - 96.0).max(100.0);
+                        let r = ui.add(ui::field(&mut self.to, "Their address").font(egui::FontId::proportional(18.0)).desired_width(width));
+                        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if ui::primary(ui, "Connect").clicked() || enter { let a = parse_address(&self.to); self.connect(a); }
+                    });
+                    if !self.error.is_empty() { ui.small(RichText::new(&self.error).color(ui::danger(ui))); }
+                    else { ui.small(muted("They accept, or you use their access password.")); }
+                });
             });
         });
         // A session window may have added one since.
@@ -328,15 +360,17 @@ impl Home {
             self.recents = config::recents();
         }
         if !self.recents.is_empty() {
-            ui.add_space(8.0);
-            ui.label(bold("Recent", 15.0));
+            ui.add_space(12.0);
+            ui::heading(ui, "Recent");
             let (mut go, mut forget) = (None, None);
-            for r in &self.recents {
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(format!("{}    {}", r.name, format_address(r.address))).min_size(vec2(340.0, 34.0))).clicked() { go = Some(r.address); }
-                    if ui.small_button("Forget").clicked() { forget = Some(r.address); }
-                });
-            }
+            egui::Frame::new().fill(ui.visuals().window_fill).stroke(ui.visuals().widgets.noninteractive.bg_stroke).corner_radius(14).inner_margin(8).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for r in &self.recents {
+                    let (open, gone) = ui.push_id(r.address, |ui| ui::row(ui, &r.name, &format_address(r.address), "Forget", true)).inner;
+                    if open { go = Some(r.address); }
+                    if gone { forget = Some(r.address); }
+                }
+            });
             if go.is_some() { self.connect(go); }
             if let Some(a) = forget { self.recents.retain(|r| r.address != a); config::set_recents(&self.recents); }
         }
@@ -345,74 +379,79 @@ impl Home {
     fn settings(&mut self, ui: &mut egui::Ui) {
         let mut c = self.host.config.lock().unwrap().clone();
         let mut changed = false;
-        ui::card(ui, false, |ui| {
-            ui.label(bold("This computer", 15.0));
+        ui::section(ui, "This computer", |ui| {
             ui.horizontal(|ui| {
                 ui.label("Name");
-                let text = self.name.get_or_insert_with(|| c.name.clone());
-                if ui.add(egui::TextEdit::singleline(text).char_limit(40).desired_width(260.0).margin(vec2(8.0, 6.0))).lost_focus() && !text.trim().is_empty() && *text != c.name { c.name = text.trim().into(); changed = true; }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let text = self.name.get_or_insert_with(|| c.name.clone());
+                    if ui.add(ui::field(text, "").char_limit(40).desired_width(240.0)).lost_focus() && !text.trim().is_empty() && *text != c.name { c.name = text.trim().into(); changed = true; }
+                });
             });
-            changed |= ui.checkbox(&mut c.allow_incoming, "Let others ask to connect to this computer").changed();
+            ui::divider(ui);
+            changed |= ui::switch(ui, &mut c.allow_incoming, "Let others ask to connect", "").changed();
             let before = self.startup;
             if before.admin || crate::admin::is_admin() || crate::admin::available() {
-                ui.checkbox(&mut self.startup.admin, "Run as administrator, without asking each time");
-                ui.label(muted("So that a remote mouse also works in Task Manager and similar windows. VantixDesk still opens only when you open it."));
+                ui::divider(ui);
+                ui::switch(ui, &mut self.startup.admin, "Run as administrator", "Never asks. A remote mouse then also works in Task Manager.");
             }
-            ui.checkbox(&mut self.startup.start, "Start with Windows, in the background");
+            ui::divider(ui);
+            ui::switch(ui, &mut self.startup.start, "Start with Windows", "In the background, so this computer can be reached after a restart.");
             if self.startup != before {
                 self.startup_error.clear();
                 if let Err(e) = crate::startup::set(self.startup) { self.startup_error = format!("{e:#}"); self.startup = before; }
             }
             if !self.startup_error.is_empty() { ui.label(RichText::new(&self.startup_error).color(ui::danger(ui))); }
         });
-        ui::card(ui, false, |ui| {
-            ui.label(bold("Accepted automatically", 15.0));
+        ui::section(ui, "Accepted automatically", |ui| {
             if c.trusted.is_empty() {
-                ui.label(muted("None. When someone connects, tick “Always accept this computer” to let them in without asking next time."));
+                ui.label(muted("Nobody. Turn on “Always accept this computer” while someone is connected."));
             } else {
-                ui.label(muted("These computers can connect at any time without someone accepting here."));
+                ui.small(muted("These computers can connect at any time without someone accepting here."));
                 let mut remove = None;
                 for (i, t) in c.trusted.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("{}    {}    {}", t.name, format_address(t.address), if t.perms.control { "mouse and keyboard" } else { "watching only" }));
-                        if ui.small_button("Remove").clicked() { remove = Some(i); }
-                    });
+                    let detail = format!("{}  ·  {}", format_address(t.address), if t.perms.control { "mouse and keyboard" } else { "watching only" });
+                    if ui.push_id(i, |ui| ui::row(ui, &t.name, &detail, "Remove", false)).inner.1 { remove = Some(i); }
                 }
                 if let Some(i) = remove { c.trusted.remove(i); changed = true; }
             }
         });
-        ui::card(ui, false, |ui| {
-            ui.label(bold("Access password", 15.0));
-            ui.label(muted("Anyone with this password can connect to this computer without someone accepting here. Use at least 10 characters."));
+        ui::section(ui, "Access password", |ui| {
+            ui.small(muted("Anyone who knows it can connect without someone accepting here. At least 10 characters."));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.password).password(true).desired_width(260.0).margin(vec2(8.0, 6.0)));
+                ui.add(ui::field(&mut self.password, if c.password.is_some() { "New password" } else { "Password" }).password(true).desired_width(240.0));
                 if ui.button(if c.password.is_some() { "Change" } else { "Set password" }).clicked() {
                     let r = self.host.config.lock().unwrap().set_password(&self.password);
                     self.note = match r { Ok(()) => { self.password.clear(); "Password saved.".into() } Err(e) => format!("{e:#}") };
                     c.password = self.host.config.lock().unwrap().password.clone();
                 }
-                if c.password.is_some() && ui.button("Remove").clicked() { c.password = None; changed = true; self.note = "Password removed.".into(); }
+                if c.password.is_some() && ui::danger_button(ui, "Remove").clicked() { c.password = None; changed = true; self.note = "Password removed.".into(); }
             });
-            changed |= ui.checkbox(&mut c.password_control, "The password also allows using my mouse and keyboard").changed();
-            if !self.note.is_empty() { ui.label(&self.note); }
+            if !self.note.is_empty() { ui.small(&self.note); }
+            if c.password.is_some() {
+                ui::divider(ui);
+                changed |= ui::switch(ui, &mut c.password_control, "Mouse and keyboard with the password", "Otherwise it only allows watching.").changed();
+            }
         });
-        ui::card(ui, false, |ui| {
-            ui.label(bold("Updates", 15.0));
+        ui::section(ui, "Updates", |ui| {
             let s = self.updates.status.lock().unwrap().clone();
-            ui.add_enabled_ui(s != update::Status::Unavailable, |ui| {
-                changed |= ui.checkbox(&mut c.auto_update, "Update VantixDesk automatically").changed();
-                if ui.button("Check now").clicked() { self.updates.check.notify_one(); }
+            let can = s != update::Status::Unavailable;
+            ui.add_enabled_ui(can, |ui| changed |= ui::switch(ui, &mut c.auto_update, "Update automatically", "").changed());
+            ui::divider(ui);
+            ui.horizontal(|ui| {
+                ui.label(muted(match s {
+                    update::Status::Unavailable => "This copy can’t update itself.".into(),
+                    update::Status::Idle => format!("Version {}", update::VERSION),
+                    update::Status::Checking => "Checking…".into(),
+                    update::Status::Current => format!("Version {} is the newest.", update::VERSION),
+                    update::Status::Ready(v) => format!("Version {v} is ready to install."),
+                    update::Status::Failed => "The last check didn’t work. It tries again later.".into(),
+                }));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_enabled(can, egui::Button::new("Check now")).clicked() { self.updates.check.notify_one(); }
+                });
             });
-            ui.label(muted(match s {
-                update::Status::Unavailable => "This copy was not installed from a GitHub release, so it can’t update itself.".into(),
-                update::Status::Idle => String::new(),
-                update::Status::Checking => "Checking…".into(),
-                update::Status::Current => "You have the newest version.".into(),
-                update::Status::Ready(v) => format!("Version {v} is ready to install."),
-                update::Status::Failed => "The last check didn’t work. It tries again later.".into(),
-            }));
-            ui.label(muted(format!("VantixDesk {}. Free software under the MIT licence.", update::VERSION)));
         });
+        ui.vertical_centered(|ui| ui.small(muted(format!("VantixDesk {}  ·  Free software, MIT licence", update::VERSION))));
         if changed {
             if let Err(e) = c.save() { self.note = format!("Settings can’t be saved: {e:#}"); }
             *self.host.config.lock().unwrap() = c;
